@@ -1,0 +1,19 @@
+{
+  "name": "roomie-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node --watch --env-file=.env src/server.js",
+    "start": "node --env-file=.env src/server.js",
+    "test": "node --env-file=.env --test"
+  },
+  "dependencies": {
+    "express": "5.2.1",
+    "pg": "^8.16.3",
+    "cors": "^2.8.5"
+  }
+}

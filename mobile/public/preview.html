@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Roomie · Mobile preview</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #e9eee8; color: #214c36; font-family: system-ui, sans-serif; }
+      header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 28px; background: #fff; border-bottom: 1px solid #d4ded2; }
+      h1 { margin: 0; font-size: 20px; }
+      header p { margin: 4px 0 0; color: #536558; font-size: 13px; }
+      .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+      select, button, a { font: inherit; font-size: 14px; }
+      select, button { border: 1px solid #c6d1c4; border-radius: 8px; padding: 10px 12px; background: #fff; color: #214c36; }
+      button { cursor: pointer; }
+      button:hover { background: #e0ebdf; }
+      a { color: #214c36; }
+      main { display: grid; justify-items: center; gap: 18px; padding: 28px 12px; }
+      .phone { padding: 10px; border-radius: 40px; background: #17271e; box-shadow: 0 16px 40px #214c3620; }
+      iframe { display: block; border: 0; border-radius: 30px; width: 390px; height: 844px; background: #f3f6f1; }
+      .caption { margin: 0; max-width: 430px; color: #536558; text-align: center; font-size: 13px; line-height: 1.6; }
+      :focus-visible { outline: 3px solid #328b58; outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Roomie · Mobile preview</h1>
+        <p>Test the app on your computer.</p>
+      </div>
+      <div class="controls">
+        <label for="device">Screen size</label>
+        <select id="device">
+          <option value="390,844">iPhone size · 390 × 844</option>
+          <option value="360,800">Android size · 360 × 800</option>
+          <option value="430,932">Large phone · 430 × 932</option>
+        </select>
+        <button id="reload" type="button">Reload app</button>
+        <a href="/" target="_blank" rel="noopener">Open full window</a>
+      </div>
+    </header>
+    <main>
+      <div class="phone">
+        <iframe id="app" src="/" title="Roomie app" allow="clipboard-write"></iframe>
+      </div>
+      <p class="caption">Create or join a home, then explore the tabs and try Check API. Use a private browser window for a second roommate. Native phone behavior still needs a device or emulator.</p>
+    </main>
+    <script>
+      const app = document.getElementById('app');
+      document.getElementById('device').addEventListener('change', (event) => {
+        const [width, height] = event.target.value.split(',').map(Number);
+        app.style.width = `${width}px`;
+        app.style.height = `${height}px`;
+      });
+      document.getElementById('reload').addEventListener('click', () => {
+        app.contentWindow.location.reload();
+      });
+    </script>
+  </body>
+</html>

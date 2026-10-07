@@ -1,0 +1,211 @@
+# Roomie
+A shared apartment app in development for TAM.
+Implemented: create/join apartments, invitation QR codes and camera scanning, saved anonymous sessions, apartment-scoped
+roommate lists, five-tab navigation, a local browser phone preview, API health checks and PostgreSQL persistence.
+Shopping, Chores, Money, events and announcements are the next milestones.
+
+## Prerequisites
+VS Code, Node.js 22 or 24 LTS with npm, Git, Docker Desktop and a web browser.
+Expo Go and a phone are optional for browser development; use a phone or emulator for native testing.
+Use Android as the assessment target; test on iOS if available. Install a standalone Android APK
+for final assessment; Expo Go alone is not the final installation package.
+
+## Android emulator development
+Install Android Studio and its Android SDK, accept the SDK licenses, then start a virtual phone
+from **Tools > Device Manager**. Keep the backend and PostgreSQL running using the setup below.
+Each teammate installs the tools locally; the React Native source and lockfiles are shared through Git.
+
+On macOS, from `mobile`, configure the terminal and build Roomie:
+```sh
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export JAVA_TOOL_OPTIONS="--enable-native-access=ALL-UNNAMED"
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+adb devices
+adb reverse tcp:3000 tcp:3000
+npm run android
+```
+The API port above must match `backend/.env` and `EXPO_PUBLIC_API_URL` in `mobile/.env`.
+This computer uses port **3001**, so its command is `adb reverse tcp:3001 tcp:3001`.
+Port forwarding allows the app's `localhost` API URL to reach the backend on the computer.
+Repeat it when you restart the emulator. The first build downloads SDK 36 and NDK 27.1.12297006
+if missing, then compiles and installs the Roomie app. No Expo Go or QR code is required.
+
+`npm run android` generates `mobile/android` if needed. Open that folder in Android Studio;
+edit app screens under `mobile/src` in VS Code. Generated native folders stay out of Git.
+If Gradle reports that it cannot start `node`, run `./android/gradlew --stop` from this
+configured terminal and retry the build so Gradle starts with Node.js on its PATH.
+The native-access setting above is needed with Android Studio's bundled Java 25 to prevent
+Prefab configuration from failing on Java's native-library warning.
+
+For subsequent screen changes, keep Metro running and use Fast Refresh. If Metro is already
+running on port 8081, use `npm run android -- --no-bundler` to install and launch Roomie with it.
+Forward Metro too with `adb reverse tcp:8081 tcp:8081` when it listens only on localhost.
+
+If the emulator is slow, edit its device configuration in Android Studio's Device Manager:
+use **4 CPU cores** and **Hardware/host graphics** in Additional Settings, then restart it.
+On this Mac, automatic graphics selected software rendering and the virtual phone had only
+one CPU core; host graphics was verified to use the Apple GPU. Stop idle build processes with
+`./android/gradlew --stop` after compiling to free memory. The API 37 Play Store image still
+allocates at least 4 GB of guest RAM, even when a lower memory value is requested.
+
+## Local browser phone preview
+All four teammates can clone the same repository and run the app locally. The browser preview
+uses the same React Native screens in a phone-sized frame. No Expo account, Expo Go app,
+QR code or internet tunnel is needed. Expo remains the project's development framework.
+
+After cloning, open the Roomie folder in VS Code. From the project root:
+```sh
+docker compose up -d
+cd backend
+cp .env.example .env
+npm ci
+npm run dev
+```
+
+In a second terminal, from the project root:
+```sh
+cd mobile
+cp .env.example .env
+npm ci
+npm run preview
+```
+
+Open http://localhost:8081/preview.html. The app opens with **Add apartment** and **Join apartment**.
+Choose **Add apartment**, then enter your name and an apartment name on the next app screen.
+On Dashboard, tap **Check API**; it should show **Connected to Roomie API**. In Apartment,
+you can find the invitation QR code, manual invite code and roommate list. Keep both terminals running.
+The full-window app is available at http://localhost:8081/.
+
+If API port 3000 is occupied, choose a free `PORT` in `backend/.env` and use that same port
+in `EXPO_PUBLIC_API_URL` in `mobile/.env`; restart both servers. If preview port 8081 is occupied,
+run `npm run preview -- --port 8082` and open http://localhost:8082/preview.html instead.
+Local `.env` files and `node_modules` are ignored by Git; each teammate creates their own `.env`.
+Commit the source files and package lockfiles so everyone installs the same dependencies.
+
+This browser preview validates screens and API calls. Native gestures, permissions and device
+features still need a real phone or Android/iOS emulator before release.
+
+### Test two roommates on one computer
+1. In your normal browser, choose **Add apartment** in the app and create an apartment as Alex.
+2. In Apartment, select and copy the 12-character invitation code.
+3. Open an incognito/private browser window at http://localhost:8081/preview.html.
+4. In the app, choose **Join apartment**, enter Sam and the code, then submit the form.
+5. In the first window, open Apartment or press **Refresh roommates**. Both names should appear.
+6. Reload each preview. Each browser profile should keep its own saved session.
+
+Regular windows in the same browser profile share a session; use a private window or a different
+browser for the second roommate. Native sessions use SecureStore; browser sessions use localStorage.
+Sessions expire after 30 days. Signing out revokes that device's token and keeps its member entry.
+Joining again after signing out or losing the token creates a new roommate entry; account recovery
+and duplicate-member cleanup are not implemented yet. Protect the invitation code and use HTTPS
+for a deployed API.
+
+## Join an apartment with a QR code
+1. The existing roommate opens **Apartment** and shows its QR code.
+2. The new roommate opens **Join apartment > Scan apartment QR code**.
+3. Allow camera access and point the camera at the QR code.
+4. The scanner fills the invite code and closes. Enter your name, then tap **Join apartment**.
+
+Scanning does not create a membership until the new roommate confirms Join apartment.
+Camera access is requested only in the scanner. **Enter code instead** returns to the form and
+preserves the entered name. The scanner stops the camera when it closes or the app goes into
+the background. Camera failures or denied permission have a manual-entry fallback.
+
+The QR encodes `roomie://join?inviteCode=ABC123DEF456` using the apartment's actual invite code.
+Installed native apps also support this link, with the code prefilled on the Join screen.
+Unrelated QR links and invalid parameters are rejected. The server still validates every join.
+Both devices need a reachable instance of the same backend; scanning does not configure a server.
+
+After pulling these camera/SVG dependencies, run `npm ci` in `mobile`. For an existing native
+project, run `npx expo prebuild --platform android` and `npm run android` to rebuild the app.
+JavaScript-only Fast Refresh cannot add new native modules to an already-installed binary.
+Use a physical camera to finish device acceptance; the emulator's virtual camera does not see
+the QR displayed on the same emulator. Two browser contexts with a synthetic QR camera feed
+were used for the automated scan/join check.
+
+## Setup on a physical phone
+Extract this folder, then open Roomie with File > Open Folder in VS Code.
+Terminal 1, from the project root:
+```sh
+docker compose up -d
+cd backend
+cp .env.example .env
+npm ci
+npm run dev
+```
+On Windows PowerShell replace cp with Copy-Item if needed.
+Visit http://localhost:3000/health and http://localhost:3000/health/database.
+The database health route needs Docker running; /health only verifies the API process.
+The SQL initialization runs only when a new database volume is created. Later schema changes
+need migrations; restarting Docker does not rerun this file. Do not delete the volume to upgrade real data.
+
+Terminal 2, from the project root:
+```sh
+cd mobile
+npm ci
+cp .env.example .env
+npx expo start
+```
+Set EXPO_PUBLIC_API_URL in mobile/.env to http://YOUR_COMPUTER_LAN_IP:3000
+before starting Expo (for example http://192.168.1.20:3000). Phone and computer must share Wi-Fi.
+A phone's localhost points to the phone, not your computer. Android emulator can use
+http://10.0.2.2:3000. Ensure your firewall permits port 3000 on your development LAN.
+Scan the QR code using Expo Go, then create or join an apartment. Tap Check API on Dashboard.
+Shopping, Chores and Money currently show planned features.
+The API URL is public configuration; never put credentials in EXPO_PUBLIC variables.
+If Expo Go reports a version mismatch, follow Expo's mismatch guidance or create a matching
+Android development build; do not arbitrarily edit React Native versions.
+
+## Team repository
+One teammate creates a private GitHub repository and invites the others. From this folder:
+```sh
+git init
+git add .
+git commit -m "Initialize Roomie starter"
+```
+Set your repository remote and push after creating it. Use feature branches and reviewed PRs.
+No repository is created or pushed by this starter.
+
+## Validation
+```sh
+cd mobile
+npm run lint
+npx tsc --noEmit
+npm test
+```
+Backend integration tests (start PostgreSQL and configure `backend/.env` first):
+```sh
+cd backend
+npm test
+```
+The mobile tests validate invite links and reject malformed or unrelated QR payloads.
+The backend tests use a uniquely named temporary database schema and remove it afterwards. They cover
+validation, create/join, hashed sessions, expiry, apartment isolation, transaction rollback,
+API restart persistence, sign-out and invite-attempt rate limiting.
+Backend: node --check src/server.js; health routes after installation/start.
+Read docs/API_AND_DATA.md for acceptance tests before implementing household features.
+
+## Standalone APK (Week 5)
+An eas.json preview profile is included. From mobile:
+```sh
+npx eas-cli@latest login
+npx eas-cli@latest build:configure
+npx eas-cli@latest build --platform android --profile preview
+```
+Requires an Expo account and build service access. Configure a reachable deployed HTTPS backend
+and EXPO_PUBLIC_API_URL for the build; a LAN URL works only on that LAN. Keep backend available
+through marking or supply reproducible local-server instructions with the final archive.
+Test the downloaded APK on a clean device. The local Android workflow builds a debug APK that
+requires Metro; a standalone assessment APK and a deployed backend still need to be prepared.
+
+## First milestone
+Create/join with saved sessions and server persistence is implemented and can be tested with two
+independent browser profiles. Verify this flow on two physical phones before native acceptance.
+Next: implement Shopping and Chores using the same authenticated apartment scope.
+See docs/SIX_WEEK_PLAN.md and docs/API_AND_DATA.md.
+
+Official references checked 6 October 2026:
+- https://docs.expo.dev/more/create-expo/
+- https://docs.expo.dev/build-reference/apk/
+- https://expressjs.com/en/guide/migrating-5/
