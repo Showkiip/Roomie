@@ -13,12 +13,13 @@
 - First launch shows Add apartment and Join apartment before any form or Dashboard.
   Both choices open separate in-app forms; Back returns to the choice screen.
 - Independent browser contexts created an apartment as Alex and joined it as Sam.
-- Invalid invitation feedback, both roommate lists, focus refresh and all five routes passed.
+- Invalid invitation feedback, both roommate lists, focus refresh and the original five routes passed.
 - Sessions restore after browser reload. Failed requests show an error and retry recovers.
 - A failed startup membership request preserves the saved token and offers reconnect.
 - A separate apartment cannot see Alex or Sam. Signing out stays signed out after reload,
   revokes the session and retains the roommate entry as documented.
-- Dashboard Check API passed. No JavaScript exceptions occurred during these checks.
+- The original Dashboard API check passed before that testing control was removed.
+  No JavaScript exceptions occurred during these checks.
 - Browser-created test apartments were removed by their specific IDs afterwards.
 
 ## Build and code checks
@@ -74,9 +75,56 @@
 - Verified the QR renders in the user's existing native Apartment screen; its membership was retained.
 - Physical Android/iPhone camera scanning and iOS native compilation remain to verify.
 
+## App cleanup
+- Removed the Dashboard connection-check card and its unused request/state code.
+- Removed the empty Money, Shopping and Chores routes, their tab entries, the shared
+  placeholder component and future-feature copy from Dashboard.
+- Mobile lint, TypeScript and both invitation test groups passed.
+- Browser verification with isolated preview responses passed welcome choices, the two-tab
+  Dashboard, navigation to Apartment, QR/invite display, roommates and return navigation.
+  It observed no health request or JavaScript exceptions and changed no application data.
+- Reloaded the Android app and verified Dashboard and Apartment are the only tabs,
+  the connection check is gone and the user's existing apartment session was retained.
+
+## Shared Shopping
+- Applied the recorded Shopping migration to the existing local database without resetting it.
+- Seventeen backend integration tests passed: ten onboarding checks and seven Shopping checks.
+  Shopping covers session enforcement, name/boolean/ID validation, shared reads and writes,
+  caller-supplied ID rejection, apartment isolation, repeated migrations, restart persistence
+  and confirmed removal. Each test suite removes its own temporary database schema.
+- Mobile lint, TypeScript, both invite test groups and backend syntax checks passed.
+- Browser integration used the real API against a separate temporary PostgreSQL schema.
+  Two roommates shared an added item, purchase/undo and confirmed removal. Another apartment
+  remained empty. Focus refresh and reload persistence passed.
+- Failed writes showed an error and retained confirmed state. Cancel preserved the item;
+  a delayed stale read did not overwrite a newly saved item. No JavaScript errors occurred.
+- The browser test schema was removed afterwards; the user's apartment was not modified.
+- Reloaded the native Android app, retained its saved session and opened Shopping.
+  Verified the new tab, item-entry form, empty database list and refresh control are displayed.
+  Left the emulator on Shopping for the user's next manual test.
+
+## Shopping design and usability
+- Replaced the tall form and stacked per-item controls with a compact input/add bar and
+  rows containing checkbox, name, creator label and a trash action with confirmation.
+- Added common-item suggestions, case-insensitive search, To buy/Purchased/All filters,
+  progress counts, action feedback and context-specific empty states.
+- Suggestions only prefill the input; they do not silently create an item.
+- Added consistent vector navigation icons using the existing SVG dependency.
+- Lint, TypeScript and the two invitation test groups passed.
+- The isolated real-API browser check passed shared add/purchase/undo/remove, cancellation,
+  failure feedback, reload/focus refresh, creator labels, search, filters and suggestions.
+  A 320-pixel-wide preview had no horizontal page overflow; no JavaScript exceptions occurred.
+- The temporary schema was removed. Native Shopping was verified with the user's existing
+  items and saved apartment, with no changes to those items during the redesign.
+- An intermittent native startup warning was traced to Expo Router's ContextNavigator,
+  matching https://github.com/expo/expo/issues/49378 and https://github.com/expo/expo/issues/47659.
+  Dismissed its development overlay to continue testing; no dependency patch or blanket
+  warning suppression was added. The warning remains a framework limitation on slow launches.
+
 ## Remaining verification and features
 - Complete native create/join automation and two-device onboarding still need verification.
   The saved native session did restore during the emulator performance restart.
 - No physical-device onboarding test or standalone release APK/IPA generated.
-- Shopping, Chores, Money, events and announcements remain to implement.
+- Chores, Money, events and announcements remain to implement.
+- Physical-device Shopping interaction and sharing between two native devices remain to verify.
 - Account recovery, duplicate-member cleanup and invite-code rotation remain prototype limitations.

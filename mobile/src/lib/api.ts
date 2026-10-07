@@ -7,6 +7,14 @@ export type Apartment = {
 };
 
 export type Member = { id: string; apartmentId: string; displayName: string; createdAt: string };
+export type ShoppingItem = {
+  id: string;
+  apartmentId: string;
+  name: string;
+  purchased: boolean;
+  createdBy: string;
+  createdAt: string;
+};
 export type Session = { apartment: Apartment; member: Member };
 export type SessionResponse = Session & { token: string; expiresAt: string };
 export type RequestOptions = { token?: string; method?: string; body?: unknown };

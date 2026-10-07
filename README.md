@@ -1,8 +1,8 @@
 # Roomie
 A shared apartment app in development for TAM.
 Implemented: create/join apartments, invitation QR codes and camera scanning, saved anonymous sessions, apartment-scoped
-roommate lists, five-tab navigation, a local browser phone preview, API health checks and PostgreSQL persistence.
-Shopping, Chores, Money, events and announcements are the next milestones.
+roommate lists, shared Shopping, Dashboard and Apartment navigation, a local browser phone preview
+and PostgreSQL persistence. Chores, Money, events and announcements are the next milestones.
 
 ## Prerequisites
 VS Code, Node.js 22 or 24 LTS with npm, Git, Docker Desktop and a web browser.
@@ -60,6 +60,7 @@ docker compose up -d
 cd backend
 cp .env.example .env
 npm ci
+npm run migrate
 npm run dev
 ```
 
@@ -73,8 +74,8 @@ npm run preview
 
 Open http://localhost:8081/preview.html. The app opens with **Add apartment** and **Join apartment**.
 Choose **Add apartment**, then enter your name and an apartment name on the next app screen.
-On Dashboard, tap **Check API**; it should show **Connected to Roomie API**. In Apartment,
-you can find the invitation QR code, manual invite code and roommate list. Keep both terminals running.
+Dashboard shows your apartment and roommate count. In Apartment, you can find the invitation
+QR code, manual invite code and roommate list. Keep both terminals running.
 The full-window app is available at http://localhost:8081/.
 
 If API port 3000 is occupied, choose a free `PORT` in `backend/.env` and use that same port
@@ -124,6 +125,22 @@ Use a physical camera to finish device acceptance; the emulator's virtual camera
 the QR displayed on the same emulator. Two browser contexts with a synthetic QR camera feed
 were used for the automated scan/join check.
 
+## Shared shopping list
+Open **Shopping**, enter an item name and tap **Add**. The Milk/Bread/Eggs suggestions fill
+the input for you; tap Add to save. Tap an item's checkbox to mark it purchased. Open the
+**Purchased** filter and tap its checked box to move it back to **To buy**. The trash icon
+asks for confirmation before removing an item. Item rows show the roommate who added them.
+Use **To buy**, **Purchased** or **All** and search by name to find items. The summary shows
+remaining items and shopping progress; completed items remain available to reuse.
+All roommates in the same apartment use the same saved list. Other apartments have separate lists.
+The list refreshes when you return to Shopping. Pull down or tap the refresh icon at the top right to fetch updates
+while staying on that screen. Writes require the backend; a failed write shows an error.
+
+After pulling database changes, run `npm run migrate` from `backend` with PostgreSQL running.
+This applies unapplied SQL upgrades and preserves existing apartments, members and sessions.
+Run it after `npm ci` on a fresh clone too; Docker creates the foundation tables and the migration
+adds Shopping. Restarting Docker alone does not apply upgrades to an existing volume.
+
 ## Setup on a physical phone
 Extract this folder, then open Roomie with File > Open Folder in VS Code.
 Terminal 1, from the project root:
@@ -132,6 +149,7 @@ docker compose up -d
 cd backend
 cp .env.example .env
 npm ci
+npm run migrate
 npm run dev
 ```
 On Windows PowerShell replace cp with Copy-Item if needed.
@@ -151,21 +169,22 @@ Set EXPO_PUBLIC_API_URL in mobile/.env to http://YOUR_COMPUTER_LAN_IP:3000
 before starting Expo (for example http://192.168.1.20:3000). Phone and computer must share Wi-Fi.
 A phone's localhost points to the phone, not your computer. Android emulator can use
 http://10.0.2.2:3000. Ensure your firewall permits port 3000 on your development LAN.
-Scan the QR code using Expo Go, then create or join an apartment. Tap Check API on Dashboard.
-Shopping, Chores and Money currently show planned features.
+Scan the QR code using Expo Go, then create or join an apartment.
+Dashboard, Shopping and Apartment are the available tabs.
 The API URL is public configuration; never put credentials in EXPO_PUBLIC variables.
 If Expo Go reports a version mismatch, follow Expo's mismatch guidance or create a matching
 Android development build; do not arbitrarily edit React Native versions.
 
 ## Team repository
-One teammate creates a private GitHub repository and invites the others. From this folder:
+Repository: https://github.com/Showkiip/Roomie (private). The owner adds teammates as collaborators
+in **Settings > Collaborators**. After accepting their invitation, teammates can clone it:
 ```sh
-git init
-git add .
-git commit -m "Initialize Roomie starter"
+git clone https://github.com/Showkiip/Roomie.git
+cd Roomie
 ```
-Set your repository remote and push after creating it. Use feature branches and reviewed PRs.
-No repository is created or pushed by this starter.
+Follow the local setup above, including `npm run migrate`. Each teammate creates their own
+`.env` files and installs dependencies using the committed lockfiles. Use feature branches
+and reviewed pull requests to combine work.
 
 ## Validation
 ```sh
@@ -202,7 +221,7 @@ requires Metro; a standalone assessment APK and a deployed backend still need to
 ## First milestone
 Create/join with saved sessions and server persistence is implemented and can be tested with two
 independent browser profiles. Verify this flow on two physical phones before native acceptance.
-Next: implement Shopping and Chores using the same authenticated apartment scope.
+Shared Shopping is implemented. Next: implement Chores using the same authenticated apartment scope.
 See docs/SIX_WEEK_PLAN.md and docs/API_AND_DATA.md.
 
 Official references checked 6 October 2026:

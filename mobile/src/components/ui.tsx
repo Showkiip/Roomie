@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export const styles = StyleSheet.create({
@@ -23,10 +23,19 @@ export const styles = StyleSheet.create({
   notice: { backgroundColor: '#E0EBDF', borderRadius: 10, padding: 12, color: '#214C36', lineHeight: 22 },
 });
 
-export function Screen({ children, tabs = false }: { children: React.ReactNode; tabs?: boolean }) {
+export function Screen({ children, tabs = false, refreshing = false, onRefresh, contentStyle }: {
+  children: React.ReactNode;
+  tabs?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+  contentStyle?: StyleProp<ViewStyle>;
+}) {
   return <SafeAreaView style={styles.safe} edges={tabs ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}>
     <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      <ScrollView contentContainerStyle={[styles.content, contentStyle]} keyboardShouldPersistTaps="handled"
+        refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#214C36" /> : undefined}>
+        {children}
+      </ScrollView>
     </KeyboardAvoidingView>
   </SafeAreaView>;
 }
@@ -48,11 +57,4 @@ export function Button({ title, onPress, loading = false, secondary = false, dis
 
 export function LoadingScreen() {
   return <Screen><View style={styles.card}><ActivityIndicator color="#214C36" /><Text style={styles.body}>Opening your apartment…</Text></View></Screen>;
-}
-
-export function Placeholder({ title, description }: { title: string; description: string }) {
-  return <Screen tabs><Text style={styles.brand}>Roomie</Text><View style={styles.card}>
-    <Text style={styles.title}>{title}</Text><Text style={styles.body}>{description}</Text>
-    <Text style={styles.muted}>Coming next. Your apartment is ready.</Text>
-  </View></Screen>;
 }

@@ -20,7 +20,31 @@ Errors: 400 validation, 401 missing/expired session, 404 unknown invite code, 42
 the token, ignoring caller-supplied apartment IDs. Responses use `Cache-Control: no-store`.
 Native sessions use Expo SecureStore; browser development uses localStorage per browser profile.
 No database migration is required for these routes: the existing foundation provides all three tables.
-Feature routes listed below are planned unless included in this implemented section.
+Feature routes listed below are planned unless included in an implemented section.
+
+## Implemented: shared Shopping
+Apply `backend/sql/002_shopping.sql` with `npm run migrate` from `backend`.
+The migration runner records completed upgrades in `schema_migrations` and runs transactionally;
+it does not reset an existing database. Docker still initializes the foundation using `001_initial.sql`.
+
+- `GET /shopping` returns `{ items }`, pending first and then newest first within each group.
+- `POST /shopping { name }` returns HTTP 201 `{ item }`. Names are trimmed, 1–120 characters.
+- `PATCH /shopping/:id { purchased: boolean }` returns `{ item }`; explicit states can be retried
+  without unexpectedly toggling the item.
+- `DELETE /shopping/:id` returns HTTP 204.
+
+Items contain `id`, `apartmentId`, `name`, `purchased`, `createdBy` and `createdAt`.
+The server derives apartment and creator from the session; body/query IDs cannot override them.
+Both roommates can change or remove items. Invalid IDs/values return 400; unknown items and
+items in another apartment return the same 404. Every operation requires a valid bearer session.
+
+Mobile provides To buy/Purchased/All filters, search by name, common-item suggestions that
+prefill the add input, progress counts, creator names, removal confirmation and saved-state errors.
+It refetches on focus, pull-to-refresh, manual refresh and successful writes. Polling is not included.
+Writes wait for confirmation before changing the displayed state; concurrent taps on the same
+device are blocked. A stale list response cannot replace a newer confirmed write.
+Adding an item is not idempotent: after an uncertain network result, refresh before trying again
+to avoid an extra item. Offline writes and conflict history are not implemented.
 
 ## Membership without email/password
 Implemented: anonymous server-issued session: random opaque bearer token, store only its SHA-256 hash
@@ -48,8 +72,9 @@ Every feature route uses Authorization: Bearer <session token>.
 Server determines apartment_id from the session; never trust a body-supplied apartment/member ID.
 Check that payer, assignee and split participants belong to that apartment.
 
-## Proposed tables beyond the initialized foundation
-shopping_items(id, apartment_id, name, purchased, created_by, created_at)
+## Tables beyond the initialized foundation
+Implemented: shopping_items(id, apartment_id, name, purchased, created_by, created_at).
+Remaining proposed tables:
 chores(id, apartment_id, title, assigned_to, due_date, completed_at)
 expenses(id, apartment_id, description, total_minor, paid_by, created_at)
 expense_shares(expense_id, member_id, amount_minor)

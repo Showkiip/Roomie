@@ -39,6 +39,24 @@ function memberFrom(row) {
 
 const tokenHash = token => createHash('sha256').update(token).digest('hex');
 
+function shoppingItemFrom(row) {
+  return {
+    id: row.id,
+    apartmentId: row.apartment_id,
+    name: row.name,
+    purchased: row.purchased,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+  };
+}
+
+function shoppingId(req) {
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(req.params.id)) {
+    throw new HttpError(400, 'Invalid shopping item.');
+  }
+  return req.params.id;
+}
+
 // Prototype limiter: scoped to the process and reset on restart.
 function rateLimiter(maxAttempts, windowMs) {
   const attempts = new Map();
@@ -175,6 +193,40 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000 } 
   });
   app.post('/sessions/logout', authenticate, async (req, res) => {
     await pool.query('DELETE FROM sessions WHERE token_hash = $1', [req.session.hash]);
+    res.status(204).end();
+  });
+
+  app.get('/shopping', authenticate, async (req, res) => {
+    const { rows } = await pool.query(
+      'SELECT * FROM shopping_items WHERE apartment_id = $1 ORDER BY purchased, created_at DESC, id',
+      [req.session.apartment.id],
+    );
+    res.json({ items: rows.map(shoppingItemFrom) });
+  });
+  app.post('/shopping', authenticate, async (req, res) => {
+    const name = textField(req.body, 'name', 'Item name', 120);
+    const { rows: [item] } = await pool.query(
+      'INSERT INTO shopping_items (id, apartment_id, name, created_by) VALUES ($1, $2, $3, $4) RETURNING *',
+      [randomUUID(), req.session.apartment.id, name, req.session.member.id],
+    );
+    res.status(201).json({ item: shoppingItemFrom(item) });
+  });
+  app.patch('/shopping/:id', authenticate, async (req, res) => {
+    const id = shoppingId(req);
+    if (typeof req.body?.purchased !== 'boolean') throw new HttpError(400, 'Purchased must be true or false.');
+    const { rows: [item] } = await pool.query(
+      'UPDATE shopping_items SET purchased = $1 WHERE id = $2 AND apartment_id = $3 RETURNING *',
+      [req.body.purchased, id, req.session.apartment.id],
+    );
+    if (!item) throw new HttpError(404, 'This shopping item is no longer available. Refresh the list.');
+    res.json({ item: shoppingItemFrom(item) });
+  });
+  app.delete('/shopping/:id', authenticate, async (req, res) => {
+    const result = await pool.query(
+      'DELETE FROM shopping_items WHERE id = $1 AND apartment_id = $2',
+      [shoppingId(req), req.session.apartment.id],
+    );
+    if (!result.rowCount) throw new HttpError(404, 'This shopping item is no longer available. Refresh the list.');
     res.status(204).end();
   });
 
