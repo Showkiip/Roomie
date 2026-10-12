@@ -11,6 +11,14 @@ const paths = {
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
   check: 'M5 12l4 4L19 6',
   close: 'M6 6l12 12M18 6 6 18',
+  money: 'M3 6h16v4H4a1 1 0 0 1 0-2h16v12H3V6Zm12 7h6v4h-6v-4Z',
+  chores: 'M9 5h11M9 12h11M9 19h11M3 5l1 1 2-3M3 12l1 1 2-3M3 19l1 1 2-3',
+  arrow: 'M5 12h14m-5-5 5 5-5 5',
+  receipt: 'M5 3h14v18l-3-2-4 2-4-2-3 2V3ZM8 7h8M8 11h8M8 15h4',
+  party: 'm3 21 5-14 9 9-14 5ZM13 3l1 3M19 8l3 1M17 4l3-2M18 13l3-2M6 12l6 6',
+  camera: 'M4 7h4l2-3h4l2 3h4v14H4V7Zm12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  back: 'm14 6-6 6 6 6',
+  copy: 'M8 8h13v13H8V8ZM16 8V3H3v13h5',
 } as const;
 
 export function Icon({ name, size = 22, color = '#214C36' }: {

@@ -1,4 +1,33 @@
-# Validation — 7 October 2026
+# Validation
+
+## App redesign and household features — 12 October 2026
+
+- Redesigned welcome, onboarding, Home, Shopping, Chores, Money and Apartment with a shared
+  cream/forest/lime palette, vector illustration/icons, clear actions, roommate avatars and bottom sheets.
+- Applied `003_household.sql` to the existing local PostgreSQL volume without clearing data.
+- Changed Docker's default host port to 5433 to match this machine's existing backend configuration
+  and avoid its separate PostgreSQL installation on 5432.
+- Mobile ESLint and TypeScript pass; all four mobile test groups and 33 backend tests pass.
+- Backend tests run in temporary schemas, covering apartment isolation, valid dates and assignments,
+  exact equal/custom splits, balances, settlement signs/limits, concurrent financial retries, contributions
+  and surplus, receipt claims/finalization, provider response validation and restart persistence.
+- Real-API Chrome tests used two independent sessions at 390 × 844 and 360 × 800. David created
+  an EUR apartment and Alex joined with the generated six-character code. Shopping purchase and
+  chore assignment/completion were shared. Both saw opposite sides of a €15 debt.
+- The party fund reached €65 of €100 and showed €35 remaining, without changing the balance.
+- Shared receipt drafts allowed only self-selection. Milk at €1.50 and Rice at €2.21 were split with
+  exact cents, the creator finalized once, and the expense appeared in the household ledger.
+- Simulated a lost HTTP response after the server had already saved an expense. The form kept its
+  retry key, disabled edits, retried successfully, and the server still contained only one expense.
+- Recording an external payment cleared the balance. Reload restored the session and saved data.
+  QR invitation rendering passed and the browser runs reported no runtime JavaScript errors.
+- Removed only the browser-test apartments by their exact IDs after checking them; existing data retained.
+- Photo scanning is implemented but not enabled locally because `OPENAI_API_KEY` is not configured.
+  The provider adapter was tested with mocked responses; no live AI request was made.
+- Native camera capture, permissions and the updated native screens still need physical-device acceptance.
+  This session did not build or install a new APK/IPA. Receipt item entry/splitting work without AI.
+
+## Earlier checks — 7 October 2026
 
 ## Apartment onboarding
 - PostgreSQL 17 is running in Docker; database health returns HTTP 200.
@@ -125,6 +154,6 @@
 - Complete native create/join automation and two-device onboarding still need verification.
   The saved native session did restore during the emulator performance restart.
 - No physical-device onboarding test or standalone release APK/IPA generated.
-- Chores, Money, events and announcements remain to implement.
+- Chores, Money, shared funds and receipt drafts are now implemented; events and announcements remain future work.
 - Physical-device Shopping interaction and sharing between two native devices remain to verify.
 - Account recovery, duplicate-member cleanup and invite-code rotation remain prototype limitations.

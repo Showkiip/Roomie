@@ -1,0 +1,35 @@
+export type Chore = { id: string; title: string; assignedTo: string | null; dueDate: string | null; completed: boolean; createdBy: string; createdAt: string };
+export type Share = { memberId: string; amountMinor: number };
+export type Expense = { id: string; description: string; totalMinor: number; paidBy: string; shares: Share[]; createdAt: string };
+export type Transfer = { fromMember: string; toMember: string; amountMinor: number };
+export type Fund = { id: string; title: string; targetMinor: number; contributedMinor: number; createdBy: string; entries: { id: string; memberId: string; amountMinor: number }[] };
+export type Money = { balances: { memberId: string; displayName: string; balanceMinor: number }[]; transfers: Transfer[]; expenses: Expense[]; contributions: Fund[]; settlements: (Transfer & { id: string; createdAt: string })[] };
+export type ReceiptItem = { id: string; name: string; amountMinor: number; memberIds: string[] };
+export type Receipt = { id: string; description: string; paidBy: string; createdBy: string; expenseId: string | null; items: ReceiptItem[]; createdAt: string };
+
+export function parseAmount(value: string): number | null {
+  const normalized = value.trim().replace(',', '.');
+  if (!/^\d{1,7}(?:\.\d{1,2})?$/.test(normalized)) return null;
+  const [whole, cents = ''] = normalized.split('.');
+  const amount = Number(whole) * 100 + Number(cents.padEnd(2, '0'));
+  return amount > 0 && amount <= 100000000 ? amount : null;
+}
+export function formatMoney(minor: number, currency: string) {
+  return new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(minor / 100);
+}
+export function requestId() {
+  // A retry identifier, not an authentication token.
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const n = Math.floor(Math.random() * 16);
+    return (c === 'x' ? n : (n & 3) | 8).toString(16);
+  });
+}
+export function localDate() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+export function dueLabel(date: string | null) {
+  if (!date) return 'No due date';
+  if (date === localDate()) return 'Today';
+  return new Date(`${date}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}

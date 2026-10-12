@@ -9,16 +9,17 @@ export default function TabLayout() {
   if (!session || restoreError) return <Redirect href="/" />;
   return <Tabs initialRouteName="dashboard" screenOptions={{
     headerShown: false,
-    tabBarActiveTintColor: '#214C36',
-    tabBarInactiveTintColor: '#68766B',
-    tabBarActiveBackgroundColor: '#E0EBDF',
+    tabBarActiveTintColor: '#225648',
+    tabBarInactiveTintColor: '#79847C',
     tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
-    tabBarStyle: { minHeight: 68, paddingTop: 7, backgroundColor: 'white', borderTopColor: '#E0EBDF' },
+    tabBarStyle: { minHeight: 76, paddingTop: 9, paddingBottom: 9, backgroundColor: '#FFFFFF', borderTopColor: '#E4E7DE' },
     tabBarHideOnKeyboard: true,
   }}>
     {([
-      ['dashboard', 'Dashboard', 'home'],
+      ['dashboard', 'Home', 'home'],
       ['shopping', 'Shopping', 'shopping'],
+      ['chores', 'Chores', 'chores'],
+      ['money', 'Money', 'money'],
       ['apartment', 'Apartment', 'apartment'],
     ] as const).map(([name, title, icon]) => <Tabs.Screen key={name} name={name} options={{
       title,

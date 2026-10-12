@@ -1,6 +1,8 @@
 import { Redirect, router } from 'expo-router';
 import { Text, View } from 'react-native';
-import { Button, LoadingScreen, Screen, styles } from '../components/ui';
+import { Button, colors, LoadingScreen, Screen, styles } from '../components/ui';
+import { HomeIllustration } from '../components/home-illustration';
+import { Icon } from '../components/icon';
 import { useSession } from '../context/session';
 
 export default function Welcome() {
@@ -8,9 +10,8 @@ export default function Welcome() {
   if (loading) return <LoadingScreen />;
   if (session) return <Redirect href="/(tabs)/dashboard" />;
 
-  return <Screen>
-    <Text style={styles.brand}>Roomie</Text>
-    <Text style={styles.subtitle}>One place for shared apartment life.</Text>
+  return <Screen contentStyle={{ gap: 24, paddingTop: 30 }}>
+    <View style={styles.row}><View style={{ padding: 10, borderRadius: 16, backgroundColor: colors.green }}><Icon name="home" color={colors.lime} size={24} /></View><Text style={[styles.brand, { fontSize: 28 }]}>roomie<Text style={{ color: '#729064' }}>.</Text></Text></View>
     {restoreError ? <View style={styles.card}>
       <Text style={styles.title}>Let’s reconnect</Text>
       <Text style={styles.body}>Your saved apartment session is still on this device.</Text>
@@ -18,18 +19,15 @@ export default function Welcome() {
       <Button title="Try again" onPress={() => { void restore(); }} />
     </View> : <>
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
-      <Text style={styles.title}>Make yourself at home</Text>
-      <View style={styles.card}>
-        <Text style={styles.title}>New apartment</Text>
-        <Text style={styles.body}>Add your apartment, then invite your roommates.</Text>
-        <Button title="Add apartment" onPress={() => router.push('/create')} />
+      <View style={{ gap: 14, marginTop: 12 }}>
+        <Text style={styles.eyebrow}>Shared home. Simpler life.</Text>
+        <Text style={{ color: colors.ink, fontSize: 44, lineHeight: 49, fontWeight: '800', letterSpacing: -1.8 }}>Less chasing.{'\n'}More living.</Text>
+        <Text style={styles.subtitle}>Money, chores, and the shopping list. Finally, everyone on the same page.</Text>
       </View>
-      <View style={styles.card}>
-        <Text style={styles.title}>Join your roommates</Text>
-        <Text style={styles.body}>Use the invite code your roommate shared with you.</Text>
-        <Button title="Join apartment" secondary onPress={() => router.push('/join')} />
-      </View>
-      <Text style={styles.muted}>No account or password needed. Your apartment session is saved on this device.</Text>
+      <HomeIllustration />
+      <View style={[styles.row, { justifyContent: 'space-between', paddingHorizontal: 7 }]}>{([['money', 'Fair shares'], ['chores', 'Teamwork'], ['shopping', 'One list']] as const).map(([icon, label]) => <View key={icon} style={{ alignItems: 'center', gap: 8 }}><Icon name={icon} size={22} /><Text style={[styles.label, { fontSize: 12 }]}>{label}</Text></View>)}</View>
+      <View style={{ gap: 10 }}><Button title="Create an apartment" onPress={() => router.push('/create')} /><Button title="Join my roommates" secondary onPress={() => router.push('/join')} /></View>
+      <Text style={[styles.muted, { textAlign: 'center' }]}>Just your name and an apartment code.{'\n'}No email. No password.</Text>
     </>}
   </Screen>;
 }

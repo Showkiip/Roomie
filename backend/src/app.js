@@ -1,6 +1,7 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
+import { registerHousehold } from './household.js';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -116,15 +117,16 @@ async function addMemberSession(client, apartment, displayName) {
   };
 }
 
-export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000 } = {}) {
+export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, receiptReader } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(cors());
+  app.use('/receipts/scan', express.json({ limit: '6mb' }));
   app.use(express.json({ limit: '100kb' }));
   // Authenticated responses include private membership and invitation data.
   app.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
-  app.get('/health', (_req, res) => res.json({ status: 'ok', app: 'Roomie', stage: 'onboarding' }));
+  app.get('/health', (_req, res) => res.json({ status: 'ok', app: 'Roomie', stage: 'household' }));
   app.get('/health/database', async (_req, res) => {
     await pool.query('SELECT 1');
     res.json({ status: 'ok' });
@@ -133,12 +135,14 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000 } 
   app.post('/apartments', rateLimiter(maxAttempts, windowMs), async (req, res) => {
     const apartmentName = textField(req.body, 'apartmentName', 'Apartment name', 80);
     const displayName = textField(req.body, 'displayName', 'Your name', 60);
+    const currency = req.body.currency ?? 'CZK';
+    if (!['CZK', 'EUR'].includes(currency)) throw new HttpError(400, 'Choose CZK or EUR for your apartment.');
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const result = await transaction(pool, async client => {
           const { rows: [apartment] } = await client.query(
-            'INSERT INTO apartments (id, name, invite_code) VALUES ($1, $2, $3) RETURNING *',
-            [randomUUID(), apartmentName, randomBytes(6).toString('hex').toUpperCase()],
+            'INSERT INTO apartments (id, name, invite_code, currency) VALUES ($1, $2, $3, $4) RETURNING *',
+            [randomUUID(), apartmentName, Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join(''), currency],
           );
           return addMemberSession(client, apartment, displayName);
         });
@@ -152,8 +156,8 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000 } 
   app.post('/apartments/join', rateLimiter(maxAttempts, windowMs), async (req, res) => {
     const displayName = textField(req.body, 'displayName', 'Your name', 60);
     const inviteCode = textField(req.body, 'inviteCode', 'Invite code', 16).toUpperCase();
-    if (!/^[A-F0-9]{12}$/.test(inviteCode)) {
-      throw new HttpError(400, 'Enter the 12-character invite code from your roommate.');
+    if (!/^(?:[A-Z0-9]{6}|[A-F0-9]{12})$/.test(inviteCode)) {
+      throw new HttpError(400, 'Enter the invite code from your roommate.');
     }
     const result = await transaction(pool, async client => {
       const { rows: [apartment] } = await client.query('SELECT * FROM apartments WHERE invite_code = $1', [inviteCode]);
@@ -229,6 +233,8 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000 } 
     if (!result.rowCount) throw new HttpError(404, 'This shopping item is no longer available. Refresh the list.');
     res.status(204).end();
   });
+
+  registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader });
 
   app.use((_req, res) => res.status(404).json({ error: 'Endpoint not implemented.' }));
   app.use((error, _req, res, _next) => {

@@ -17,7 +17,7 @@ export type ShoppingItem = {
 };
 export type Session = { apartment: Apartment; member: Member };
 export type SessionResponse = Session & { token: string; expiresAt: string };
-export type RequestOptions = { token?: string; method?: string; body?: unknown };
+export type RequestOptions = { token?: string; method?: string; body?: unknown; timeoutMs?: number };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -29,7 +29,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const baseUrl = process.env.EXPO_PUBLIC_API_URL;
   if (!baseUrl) throw new ApiError(0, 'Roomie is not connected yet. Please check the server setup.');
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 8000);
   try {
     const response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
       method: options.method ?? 'GET',

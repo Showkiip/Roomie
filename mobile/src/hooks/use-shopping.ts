@@ -1,6 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { useSession } from '../context/session';
+import { AppState } from 'react-native';
 import { ApiError, RequestOptions, ShoppingItem } from '../lib/api';
 
 export function useShopping() {
@@ -35,7 +36,9 @@ export function useShopping() {
   useFocusEffect(useCallback(() => {
     active.current = true;
     void refresh();
-    return () => { active.current = false; sequence.current += 1; };
+    const interval = setInterval(() => { if (AppState.currentState === 'active') void refresh(); }, 10000);
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
+    return () => { active.current = false; sequence.current += 1; clearInterval(interval); subscription.remove(); };
   }, [refresh]));
 
   const write = useCallback(async (key: string, path: string, options: RequestOptions) => {

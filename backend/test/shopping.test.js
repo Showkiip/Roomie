@@ -106,7 +106,7 @@ describe('shared shopping with PostgreSQL', { concurrency: false }, () => {
 
   it('keeps existing apartments and items through repeated migrations and API restart', async () => {
     await migrate(pool);
-    assert.equal((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count, '1');
+    assert.equal((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count, '2');
     await close();
     await listen();
     assert.deepEqual((await request('/shopping', { token: roommate.token })).body.items, [item]);

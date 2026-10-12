@@ -1,0 +1,227 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { balanceTransfers, equalShares, MAX_MINOR } from './money.js';
+import { readReceipt } from './receipt-reader.js';
+
+export function registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader = readReceipt }) {
+  const fail = (status, message) => { throw new HttpError(status, message); };
+  const uuid = value => {
+    if (typeof value !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value)) fail(400, 'Invalid record.');
+    return value;
+  };
+  const amount = value => {
+    if (!Number.isSafeInteger(value) || value < 1 || value > MAX_MINOR) fail(400, 'Enter a positive amount of at most 1,000,000.');
+    return value;
+  };
+  const date = value => {
+    if (value == null || value === '') return null;
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-') || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value) fail(400, 'Enter a valid date as YYYY-MM-DD.');
+    return value;
+  };
+  async function member(client, apartmentId, id) {
+    uuid(id);
+    if (!(await client.query('SELECT 1 FROM members WHERE id = $1 AND apartment_id = $2', [id, apartmentId])).rowCount) fail(400, 'Choose a roommate from your apartment.');
+    return id;
+  }
+  async function participants(client, apartmentId, ids) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100 || new Set(ids).size !== ids.length) fail(400, 'Choose at least one roommate, without duplicates.');
+    for (const id of ids) await member(client, apartmentId, id);
+    return ids;
+  }
+  // Serialize a household's financial writes, then persist the result in the same
+  // transaction as the entry. The UI keeps its key when a request times out.
+  async function financial(req, res, work, status = 201) {
+    const requestId = uuid(req.body?.requestId);
+    const hash = createHash('sha256').update(JSON.stringify({ path: req.path, body: req.body })).digest('hex');
+    const result = await transaction(pool, async client => {
+      await client.query('SELECT id FROM apartments WHERE id = $1 FOR UPDATE', [req.session.apartment.id]);
+      const { rows: [saved] } = await client.query('SELECT * FROM financial_requests WHERE member_id = $1 AND request_id = $2', [req.session.member.id, requestId]);
+      if (saved) {
+        if (saved.payload_hash !== hash) fail(409, 'This request already saved different information. Refresh and start again.');
+        return { status: saved.status, body: saved.response };
+      }
+      const body = await work(client);
+      await client.query('INSERT INTO financial_requests VALUES ($1, $2, $3, $4, $5)', [req.session.member.id, requestId, hash, status, JSON.stringify(body)]);
+      return { status, body };
+    });
+    res.status(result.status).json(result.body);
+  }
+  const choreFrom = row => ({ id: row.id, title: row.title, assignedTo: row.assigned_to, dueDate: row.due_date, completed: row.completed, createdBy: row.created_by, createdAt: row.created_at });
+  app.get('/chores', authenticate, async (req, res) => {
+    const { rows } = await pool.query('SELECT *, to_char(due_date, \'YYYY-MM-DD\') AS due_date FROM chores WHERE apartment_id = $1 ORDER BY completed, chores.due_date NULLS LAST, created_at DESC', [req.session.apartment.id]);
+    res.json({ chores: rows.map(choreFrom) });
+  });
+  app.post('/chores', authenticate, async (req, res) => {
+    const title = textField(req.body, 'title', 'Chore name', 120);
+    const result = await transaction(pool, async client => {
+      const assigned = req.body.assignedTo == null ? null : await member(client, req.session.apartment.id, req.body.assignedTo);
+      return client.query('INSERT INTO chores (id, apartment_id, title, assigned_to, due_date, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *, to_char(due_date, \'YYYY-MM-DD\') AS due_date', [randomUUID(), req.session.apartment.id, title, assigned, date(req.body.dueDate), req.session.member.id]);
+    });
+    res.status(201).json({ chore: choreFrom(result.rows[0]) });
+  });
+  app.patch('/chores/:id', authenticate, async (req, res) => {
+    if (typeof req.body?.completed !== 'boolean') fail(400, 'Completed must be true or false.');
+    const { rows: [row] } = await pool.query('UPDATE chores SET completed = $1 WHERE id = $2 AND apartment_id = $3 RETURNING *, to_char(due_date, \'YYYY-MM-DD\') AS due_date', [req.body.completed, uuid(req.params.id), req.session.apartment.id]);
+    if (!row) fail(404, 'This chore is no longer available.');
+    res.json({ chore: choreFrom(row) });
+  });
+  app.delete('/chores/:id', authenticate, async (req, res) => {
+    const result = await pool.query('DELETE FROM chores WHERE id = $1 AND apartment_id = $2', [uuid(req.params.id), req.session.apartment.id]);
+    if (!result.rowCount) fail(404, 'This chore is no longer available.');
+    res.status(204).end();
+  });
+
+  async function balances(client, apartmentId) {
+    const { rows } = await client.query(`
+      SELECT m.id AS "memberId", m.display_name AS "displayName", COALESCE(sum(entries.amount),0)::bigint AS balance
+      FROM members m LEFT JOIN (
+        SELECT paid_by AS member_id, total_minor::bigint AS amount FROM expenses WHERE apartment_id=$1
+        UNION ALL SELECT s.member_id, -s.amount_minor::bigint FROM expense_shares s JOIN expenses e ON e.id=s.expense_id WHERE e.apartment_id=$1
+        UNION ALL SELECT from_member, amount_minor::bigint FROM settlements WHERE apartment_id=$1
+        UNION ALL SELECT to_member, -amount_minor::bigint FROM settlements WHERE apartment_id=$1
+      ) entries ON entries.member_id=m.id WHERE m.apartment_id=$1 GROUP BY m.id ORDER BY m.created_at, m.id`, [apartmentId]);
+    return rows.map(({ balance, ...row }) => ({ ...row, balanceMinor: Number(balance) }));
+  }
+  async function addExpense(client, req, description, totalMinor, paidBy, shares) {
+    const id = randomUUID();
+    await client.query('INSERT INTO expenses (id,apartment_id,description,total_minor,paid_by,created_by) VALUES ($1,$2,$3,$4,$5,$6)', [id, req.session.apartment.id, description, totalMinor, paidBy, req.session.member.id]);
+    for (const share of shares) await client.query('INSERT INTO expense_shares VALUES ($1,$2,$3)', [id, share.memberId, share.amountMinor]);
+    return id;
+  }
+  app.get('/money', authenticate, async (req, res) => {
+    const apartmentId = req.session.apartment.id;
+    // A snapshot prevents a newly posted expense being shown without its balance.
+    const result = await transaction(pool, async client => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      const people = await balances(client, apartmentId);
+      const expenses = await client.query(`SELECT e.id,e.description,e.total_minor AS "totalMinor",e.paid_by AS "paidBy",e.created_at AS "createdAt",
+        (SELECT json_agg(json_build_object('memberId',s.member_id,'amountMinor',s.amount_minor)) FROM expense_shares s WHERE s.expense_id=e.id) AS shares
+        FROM expenses e WHERE apartment_id=$1 ORDER BY created_at DESC LIMIT 100`, [apartmentId]);
+      const funds = await client.query(`SELECT c.id,c.title,c.target_minor AS "targetMinor", c.created_by AS "createdBy",
+        COALESCE((SELECT sum(amount_minor) FROM contribution_entries WHERE contribution_id=c.id),0)::bigint AS contributed,
+        COALESCE((SELECT json_agg(json_build_object('id',e.id,'memberId',e.member_id,'amountMinor',e.amount_minor) ORDER BY e.created_at) FROM contribution_entries e WHERE e.contribution_id=c.id),'[]') AS entries
+        FROM contributions c WHERE apartment_id=$1 ORDER BY created_at DESC`, [apartmentId]);
+      const settlements = await client.query('SELECT id,from_member AS "fromMember",to_member AS "toMember",amount_minor AS "amountMinor",created_at AS "createdAt" FROM settlements WHERE apartment_id=$1 ORDER BY created_at DESC LIMIT 100', [apartmentId]);
+      return { balances: people, transfers: balanceTransfers(people), expenses: expenses.rows, settlements: settlements.rows, contributions: funds.rows.map(({ contributed, ...fund }) => ({ ...fund, contributedMinor: Number(contributed) })) };
+    });
+    res.json(result);
+  });
+  app.post('/expenses', authenticate, async (req, res) => financial(req, res, async client => {
+    const description = textField(req.body, 'description', 'Expense name', 120);
+    const totalMinor = amount(req.body.totalMinor);
+    const paidBy = await member(client, req.session.apartment.id, req.body.paidBy);
+    let shares;
+    if (req.body.mode === 'equal') {
+      shares = equalShares(totalMinor, await participants(client, req.session.apartment.id, req.body.memberIds));
+    } else if (req.body.mode === 'custom') {
+      if (!Array.isArray(req.body.shares)) fail(400, 'Add each roommate’s share.');
+      await participants(client, req.session.apartment.id, req.body.shares.map(s => s?.memberId));
+      shares = req.body.shares;
+      if (shares.some(s => !Number.isSafeInteger(s.amountMinor) || s.amountMinor < 0 || s.amountMinor > MAX_MINOR) || shares.reduce((sum, s) => sum + s.amountMinor, 0) !== totalMinor) fail(400, 'The shares must add up to the expense total.');
+    } else fail(400, 'Choose equal or custom splitting.');
+    return { expenseId: await addExpense(client, req, description, totalMinor, paidBy, shares) };
+  }));
+  app.post('/settlements', authenticate, async (req, res) => financial(req, res, async client => {
+    const fromMember = req.session.member.id;
+    const toMember = await member(client, req.session.apartment.id, req.body.toMember);
+    const amountMinor = amount(req.body.amountMinor);
+    const transfers = balanceTransfers(await balances(client, req.session.apartment.id));
+    const debt = transfers.find(t => t.fromMember === fromMember && t.toMember === toMember);
+    if (!debt || amountMinor > debt.amountMinor) fail(400, 'This amount is above your current balance. Refresh Money first.');
+    const id = randomUUID();
+    await client.query('INSERT INTO settlements (id,apartment_id,from_member,to_member,amount_minor) VALUES ($1,$2,$3,$4,$5)', [id, req.session.apartment.id, fromMember, toMember, amountMinor]);
+    return { settlementId: id };
+  }));
+  app.post('/contributions', authenticate, async (req, res) => financial(req, res, async client => {
+    const id = randomUUID();
+    await client.query('INSERT INTO contributions (id,apartment_id,title,target_minor,created_by) VALUES ($1,$2,$3,$4,$5)', [id, req.session.apartment.id, textField(req.body, 'title', 'Fund name', 120), amount(req.body.targetMinor), req.session.member.id]);
+    return { contributionId: id };
+  }));
+  app.post('/contributions/:id/entries', authenticate, async (req, res) => financial(req, res, async client => {
+    const fundId = uuid(req.params.id);
+    if (!(await client.query('SELECT 1 FROM contributions WHERE id=$1 AND apartment_id=$2', [fundId, req.session.apartment.id])).rowCount) fail(404, 'This shared fund is no longer available.');
+    const id = randomUUID();
+    await client.query('INSERT INTO contribution_entries (id,contribution_id,member_id,amount_minor) VALUES ($1,$2,$3,$4)', [id, fundId, req.session.member.id, amount(req.body.amountMinor)]);
+    return { entryId: id };
+  }));
+
+  function receiptItems(value) {
+    if (!Array.isArray(value) || !value.length || value.length > 100) fail(400, 'Add between 1 and 100 receipt items.');
+    const items = value.map(item => ({ name: textField(item, 'name', 'Item name', 120), amountMinor: amount(item.amountMinor) }));
+    amount(items.reduce((sum, item) => sum + item.amountMinor, 0));
+    return items;
+  }
+  const scanningEnabled = () => receiptReader !== readReceipt || !!process.env.OPENAI_API_KEY;
+  app.get('/receipts/capabilities', authenticate, (_req, res) => res.json({ scanningEnabled: scanningEnabled() }));
+  app.post('/receipts/scan', authenticate, rateLimiter(10, 10 * 60 * 1000), async (req, res) => {
+    if (!scanningEnabled()) fail(503, 'Receipt scanning is not connected yet. You can enter items manually.');
+    const image = req.body?.image;
+    if (typeof image !== 'string' || image.length > 5500000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) fail(400, 'Use a JPEG, PNG or WebP receipt photo under 4 MB.');
+    let result;
+    try { result = await receiptReader(image, req.session.apartment.currency); }
+    catch { fail(502, 'The receipt could not be read. Try a clearer photo or enter items manually.'); }
+    const items = receiptItems(result.items);
+    if (result.currency && result.currency !== req.session.apartment.currency) fail(400, `This receipt is in ${result.currency}. Your apartment uses ${req.session.apartment.currency}; enter converted prices manually.`);
+    const totalMinor = result.totalMinor == null ? null : amount(result.totalMinor);
+    res.json({ items, totalMinor, currency: req.session.apartment.currency });
+  });
+  app.get('/receipts', authenticate, async (req, res) => {
+    const { rows } = await pool.query(`SELECT r.id,r.description,r.paid_by AS "paidBy",r.created_by AS "createdBy",r.expense_id AS "expenseId",r.created_at AS "createdAt",
+      COALESCE((SELECT json_agg(json_build_object('id',i.id,'name',i.name,'amountMinor',i.amount_minor,'memberIds',COALESCE((SELECT json_agg(member_id ORDER BY member_id) FROM receipt_claims WHERE item_id=i.id),'[]')) ORDER BY i.position) FROM receipt_items i WHERE i.receipt_id=r.id),'[]') AS items
+      FROM receipts r WHERE apartment_id=$1 AND expense_id IS NULL ORDER BY created_at DESC`, [req.session.apartment.id]);
+    res.json({ receipts: rows });
+  });
+  app.post('/receipts', authenticate, async (req, res) => financial(req, res, async client => {
+    const description = textField(req.body, 'description', 'Receipt name', 120);
+    const paidBy = await member(client, req.session.apartment.id, req.body.paidBy);
+    const items = receiptItems(req.body.items);
+    const id = randomUUID();
+    await client.query('INSERT INTO receipts (id,apartment_id,description,paid_by,created_by) VALUES ($1,$2,$3,$4,$5)', [id, req.session.apartment.id, description, paidBy, req.session.member.id]);
+    for (let i = 0; i < items.length; i++) await client.query('INSERT INTO receipt_items VALUES ($1,$2,$3,$4,$5)', [randomUUID(), id, items[i].name, items[i].amountMinor, i]);
+    return { receiptId: id };
+  }));
+  async function lockedReceipt(client, req) {
+    const { rows: [row] } = await client.query('SELECT * FROM receipts WHERE id=$1 AND apartment_id=$2 FOR UPDATE', [uuid(req.params.id), req.session.apartment.id]);
+    if (!row) fail(404, 'This receipt is no longer available.');
+    if (row.expense_id) fail(409, 'This receipt has already been split. Refresh Money.');
+    return row;
+  }
+  app.patch('/receipts/:id/items/:itemId', authenticate, async (req, res) => {
+    if (typeof req.body?.claimed !== 'boolean') fail(400, 'Choose whether this item is yours.');
+    await transaction(pool, async client => {
+      await lockedReceipt(client, req);
+      const itemId = uuid(req.params.itemId);
+      if (!(await client.query('SELECT 1 FROM receipt_items WHERE id=$1 AND receipt_id=$2', [itemId, req.params.id])).rowCount) fail(404, 'Receipt item not found.');
+      if (req.body.claimed) await client.query('INSERT INTO receipt_claims VALUES ($1,$2) ON CONFLICT DO NOTHING', [itemId, req.session.member.id]);
+      else await client.query('DELETE FROM receipt_claims WHERE item_id=$1 AND member_id=$2', [itemId, req.session.member.id]);
+    });
+    res.json({ saved: true });
+  });
+  app.post('/receipts/:id/finalize', authenticate, async (req, res) => financial(req, res, async client => {
+    const receipt = await lockedReceipt(client, req);
+    if (receipt.created_by !== req.session.member.id) fail(403, 'The roommate who added this receipt can finish the split.');
+    const { rows: items } = await client.query('SELECT * FROM receipt_items WHERE receipt_id=$1 ORDER BY position', [receipt.id]);
+    const totalMinor = items.reduce((sum, item) => sum + item.amount_minor, 0);
+    let shares;
+    if (req.body.mode === 'equal') shares = equalShares(totalMinor, await participants(client, req.session.apartment.id, req.body.memberIds));
+    else if (req.body.mode === 'items') {
+      const amounts = new Map();
+      for (const item of items) {
+        const { rows } = await client.query('SELECT member_id FROM receipt_claims WHERE item_id=$1 ORDER BY member_id', [item.id]);
+        if (!rows.length) fail(400, 'Every item needs at least one roommate. Ask everyone to tap their dots, or split equally.');
+        for (const share of equalShares(item.amount_minor, rows.map(row => row.member_id))) amounts.set(share.memberId, (amounts.get(share.memberId) ?? 0) + share.amountMinor);
+      }
+      shares = [...amounts].map(([memberId, amountMinor]) => ({ memberId, amountMinor }));
+    } else fail(400, 'Choose items or an equal split.');
+    const expenseId = await addExpense(client, req, receipt.description, totalMinor, receipt.paid_by, shares);
+    await client.query('UPDATE receipts SET expense_id=$1 WHERE id=$2', [expenseId, receipt.id]);
+    return { expenseId };
+  }));
+  app.delete('/receipts/:id', authenticate, async (req, res) => {
+    await transaction(pool, async client => {
+      const receipt = await lockedReceipt(client, req);
+      if (receipt.created_by !== req.session.member.id) fail(403, 'Only the roommate who added this receipt can remove it.');
+      await client.query('DELETE FROM receipts WHERE id=$1', [receipt.id]);
+    });
+    res.status(204).end();
+  });
+}

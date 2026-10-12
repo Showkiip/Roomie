@@ -1,4 +1,4 @@
-const inviteCodePattern = /^[A-F0-9]{12}$/i;
+const inviteCodePattern = /^(?:[A-Z0-9]{6}|[A-F0-9]{12})$/i;
 
 export function normalizeInviteCode(value: string): string | null {
   const code = value.trim();

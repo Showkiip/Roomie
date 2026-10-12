@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Icon } from '../../components/icon';
-import { Screen } from '../../components/ui';
+import { colors, Header, IconButton, Screen } from '../../components/ui';
 import { useSession } from '../../context/session';
 import { useMembers } from '../../hooks/use-members';
 import { useShopping } from '../../hooks/use-shopping';
@@ -9,7 +9,7 @@ import { ShoppingItem } from '../../lib/api';
 
 type Filter = 'pending' | 'purchased' | 'all';
 const quickPicks = ['Milk', 'Bread', 'Eggs'];
-const green = '#214C36';
+const green = colors.green;
 
 export default function Shopping() {
   const { session } = useSession();
@@ -108,18 +108,7 @@ export default function Shopping() {
 
   if (!session) return null;
   return <Screen tabs contentStyle={s.content} refreshing={loading} onRefresh={() => { void refresh(); }}>
-    <View style={s.header}>
-      <View style={s.fill}>
-        <View style={s.apartment}><Icon name="home" size={14} /><Text style={s.apartmentName} numberOfLines={1}>{session.apartment.name}</Text></View>
-        <Text style={s.title}>Shopping list</Text>
-        <Text style={s.subtitle}>Shared with your roommates.</Text>
-      </View>
-      <Pressable style={({ pressed }) => [s.refresh, pressed && s.pressed]} accessibilityRole="button"
-        accessibilityLabel="Refresh list" accessibilityState={{ disabled: !!busy || loading }} disabled={!!busy || loading}
-        onPress={() => { void refresh(); }}>
-        {loading ? <ActivityIndicator color={green} /> : <Icon name="refresh" size={20} />}
-      </Pressable>
-    </View>
+    <Header title="Shopping" apartment={session.apartment.name} subtitle="One list. No more ‘did you get milk?’" right={<IconButton icon="refresh" label="Refresh list" disabled={!!busy || loading} onPress={() => { void refresh(); }} />} />
 
     <View style={s.summary}>
       <View style={s.summaryTop}>
@@ -199,7 +188,7 @@ export default function Shopping() {
 }
 
 const s = StyleSheet.create({
-  content: { paddingHorizontal: 20, paddingTop: 20, gap: 12, paddingBottom: 28 },
+  content: { paddingHorizontal: 22, paddingTop: 24, gap: 18, paddingBottom: 28 },
   fill: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   apartment: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
@@ -207,13 +196,13 @@ const s = StyleSheet.create({
   title: { color: '#182D21', fontSize: 30, fontWeight: '800', letterSpacing: -0.7 },
   subtitle: { color: '#596A5E', fontSize: 13, lineHeight: 20, marginTop: 5 },
   refresh: { backgroundColor: 'white', width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#DEE7DC' },
-  summary: { backgroundColor: green, borderRadius: 20, padding: 16, gap: 10 },
+  summary: { backgroundColor: colors.peach, borderRadius: 24, padding: 20, gap: 12 },
   summaryTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  summaryTitle: { color: 'white', fontSize: 20, lineHeight: 26, fontWeight: '700' },
-  summaryBody: { color: '#D5E2D1', fontSize: 12, lineHeight: 18, marginTop: 5 },
+  summaryTitle: { color: colors.ink, fontSize: 21, lineHeight: 27, fontWeight: '700' },
+  summaryBody: { color: colors.ink, fontSize: 13, lineHeight: 19, marginTop: 5 },
   bag: { width: 44, height: 48, borderRadius: 14, backgroundColor: '#365F45', alignItems: 'center', justifyContent: 'center' },
-  progressTrack: { height: 5, borderRadius: 3, backgroundColor: '#4A7055', overflow: 'hidden' },
-  progressFill: { height: 5, borderRadius: 3, backgroundColor: '#C3DCB5' },
+  progressTrack: { height: 6, borderRadius: 3, backgroundColor: '#E4C8B2', overflow: 'hidden' },
+  progressFill: { height: 6, borderRadius: 3, backgroundColor: green },
   addCard: { backgroundColor: 'white', borderRadius: 18, padding: 14, gap: 10, borderWidth: 1, borderColor: '#E3E9E0' },
   cardTitle: { color: '#23382A', fontSize: 17, fontWeight: '700' },
   addRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
@@ -229,7 +218,7 @@ const s = StyleSheet.create({
   feedback: { color: green, fontSize: 12, lineHeight: 18 },
   error: { color: '#963A30', fontSize: 13, lineHeight: 20 },
   errorBox: { padding: 14, gap: 3, borderRadius: 12, backgroundColor: '#FFF0ED' },
-  filters: { backgroundColor: '#E5ECE1', padding: 4, borderRadius: 14, flexDirection: 'row', gap: 3 },
+  filters: { backgroundColor: '#EAEDE3', padding: 4, borderRadius: 14, flexDirection: 'row', gap: 3 },
   filter: { flex: 1, minHeight: 44, paddingHorizontal: 5, borderRadius: 11, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 5 },
   selectedFilter: { backgroundColor: 'white' },
   filterText: { fontSize: 12, fontWeight: '600', color: '#586953' },

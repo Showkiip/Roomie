@@ -5,6 +5,6 @@ import { SessionProvider } from '../context/session';
 export default function RootLayout() {
   return <SessionProvider>
     <StatusBar style="dark" />
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F3F6F1' } }} />
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F7F7F2' } }} />
   </SessionProvider>;
 }

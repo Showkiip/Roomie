@@ -1,26 +1,39 @@
 import React from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle, type TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Icon } from './icon';
+import type { Member } from '../lib/api';
+
+export const colors = { ink: '#233D35', green: '#225648', muted: '#64736A', cream: '#F7F7F2', line: '#E4E7DE', lime: '#E0ECBB', peach: '#FFE4D3', lilac: '#EAE4F5', white: '#FFFFFF' };
 
 export const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F3F6F1' },
+  safe: { flex: 1, backgroundColor: colors.cream },
   fill: { flex: 1 },
-  content: { padding: 22, paddingTop: 30, gap: 20, paddingBottom: 30 },
-  brand: { fontSize: 36, fontWeight: '800', color: '#214C36' },
-  title: { fontSize: 24, fontWeight: '700', color: '#214C36' },
+  content: { padding: 22, paddingTop: 24, gap: 20, paddingBottom: 30, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  brand: { fontSize: 36, fontWeight: '800', color: colors.ink, letterSpacing: -1.2 },
+  title: { fontSize: 23, fontWeight: '700', color: colors.ink, letterSpacing: -0.5 },
   subtitle: { fontSize: 16, color: '#4C6054', lineHeight: 24 },
   body: { fontSize: 16, lineHeight: 25, color: '#405347' },
   label: { fontSize: 14, fontWeight: '600', color: '#405347' },
   muted: { color: '#76736A', fontSize: 13, lineHeight: 20 },
-  card: { backgroundColor: 'white', borderRadius: 18, padding: 22, gap: 16 },
+  card: { backgroundColor: 'white', borderRadius: 22, padding: 20, gap: 14, borderWidth: 1, borderColor: colors.line },
   input: { borderWidth: 1, borderColor: '#C6D1C4', borderRadius: 12, padding: 14, fontSize: 16, color: '#214C36', backgroundColor: '#FAFCF9' },
-  button: { backgroundColor: '#214C36', padding: 16, borderRadius: 12, alignItems: 'center', minHeight: 50, justifyContent: 'center' },
-  secondary: { backgroundColor: '#E0EBDF' },
+  button: { backgroundColor: colors.green, padding: 16, borderRadius: 16, alignItems: 'center', minHeight: 52, justifyContent: 'center' },
+  secondary: { backgroundColor: colors.lime },
   disabled: { opacity: 0.6 },
   buttonText: { color: 'white', fontWeight: '700', fontSize: 15 },
   secondaryText: { color: '#214C36' },
   error: { backgroundColor: '#FFF0ED', borderRadius: 10, padding: 12, color: '#9E3329', lineHeight: 22 },
-  notice: { backgroundColor: '#E0EBDF', borderRadius: 10, padding: 12, color: '#214C36', lineHeight: 22 },
+  notice: { backgroundColor: colors.lime, borderRadius: 12, padding: 12, color: colors.ink, lineHeight: 22 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 1.5, color: colors.muted, textTransform: 'uppercase' },
+  section: { fontSize: 18, fontWeight: '700', color: colors.ink, letterSpacing: -0.3 },
+  rule: { height: 1, backgroundColor: colors.line },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, backgroundColor: '#F0F2EA', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
+  selectedChip: { backgroundColor: colors.lime, borderColor: '#B8CD8F' },
+  chipText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
+  number: { fontSize: 36, fontWeight: '800', color: colors.ink, letterSpacing: -1.2 },
 });
 
 export function Screen({ children, tabs = false, refreshing = false, onRefresh, contentStyle }: {
@@ -57,4 +70,73 @@ export function Button({ title, onPress, loading = false, secondary = false, dis
 
 export function LoadingScreen() {
   return <Screen><View style={styles.card}><ActivityIndicator color="#214C36" /><Text style={styles.body}>Opening your apartment…</Text></View></Screen>;
+}
+
+export function Avatar({ name, id = name, size = 38 }: { name: string; id?: string; size?: number }) {
+  const index = [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 3;
+  return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: [colors.lime, colors.peach, colors.lilac][index], alignItems: 'center', justifyContent: 'center' }}>
+    <Text style={{ color: colors.ink, fontWeight: '700', fontSize: size * 0.38 }}>{name.trim().slice(0, 1).toUpperCase()}</Text>
+  </View>;
+}
+
+export function Header({ title, subtitle, apartment, right }: { title: string; subtitle?: string; apartment?: string; right?: React.ReactNode }) {
+  return <View style={styles.row}>
+    <View style={styles.fill}>
+      {apartment ? <Text style={[styles.eyebrow, { marginBottom: 9 }]} numberOfLines={1}>{apartment}</Text> : null}
+      <Text accessibilityRole="header" style={styles.brand}>{title}</Text>
+      {subtitle ? <Text style={[styles.muted, { marginTop: 5 }]}>{subtitle}</Text> : null}
+    </View>{right}
+  </View>;
+}
+
+export function IconButton({ icon, label, onPress, disabled = false }: { icon: React.ComponentProps<typeof Icon>['name']; label: string; onPress: () => void; disabled?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
+    style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 })}>
+    <Icon name={icon} color={colors.green} />
+  </Pressable>;
+}
+
+export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  return <View style={{ gap: 7 }}><Text style={styles.label}>{label}</Text>
+    <TextInput placeholderTextColor="#7A867E" accessibilityLabel={label} style={styles.input} {...props} />
+  </View>;
+}
+
+export function MemberPicker({ members, selected, onSelect, disabled = false, multiple = false, unassigned = false }: {
+  members: Member[]; selected: string[]; onSelect: (id: string | null) => void; disabled?: boolean; multiple?: boolean; unassigned?: boolean;
+}) {
+  return <View style={styles.chips}>
+    {unassigned ? <Pressable accessibilityRole="button" accessibilityState={{ selected: !selected.length }} disabled={disabled} onPress={() => onSelect(null)} style={[styles.chip, !selected.length && styles.selectedChip]}><Text style={styles.chipText}>Anyone</Text></Pressable> : null}
+    {members.map(m => <Pressable key={m.id} accessibilityRole={multiple ? 'checkbox' : 'button'} accessibilityLabel={m.displayName}
+      accessibilityState={{ selected: selected.includes(m.id), checked: selected.includes(m.id), disabled }} disabled={disabled}
+      onPress={() => onSelect(m.id)} style={[styles.chip, selected.includes(m.id) && styles.selectedChip, { flexDirection: 'row', alignItems: 'center', gap: 7 }]}>
+      <Avatar name={m.displayName} id={m.id} size={23} /><Text style={styles.chipText}>{m.displayName}</Text>
+    </Pressable>)}
+  </View>;
+}
+
+export function Sheet({ title, children, onClose, busy = false }: { title: string; children: React.ReactNode; onClose: () => void; busy?: boolean }) {
+  return <Modal transparent animationType="slide" visible onRequestClose={() => { if (!busy) onClose(); }}>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: '#172D2680', justifyContent: 'flex-end' }}>
+      <View style={{ backgroundColor: colors.cream, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '92%', width: '100%', maxWidth: 600, alignSelf: 'center', paddingTop: 12 }}>
+        <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: '#CDD3C8', alignSelf: 'center', marginBottom: 12 }} />
+        <View style={[styles.row, { paddingHorizontal: 22, paddingBottom: 14 }]}><Text style={[styles.title, styles.fill]}>{title}</Text><IconButton icon="close" label="Close form" disabled={busy} onPress={onClose} /></View>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22, paddingTop: 0, paddingBottom: 36, gap: 18 }}>{children}</ScrollView>
+      </View>
+    </KeyboardAvoidingView>
+  </Modal>;
+}
+
+export function Empty({ icon, title, body }: { icon: React.ComponentProps<typeof Icon>['name']; title: string; body: string }) {
+  return <View style={{ alignItems: 'center', gap: 10, paddingVertical: 24, paddingHorizontal: 15 }}>
+    <View style={{ backgroundColor: colors.lime, width: 56, height: 56, borderRadius: 20, justifyContent: 'center', alignItems: 'center' }}><Icon name={icon} size={26} /></View>
+    <Text style={[styles.section, { textAlign: 'center' }]}>{title}</Text><Text style={[styles.muted, { textAlign: 'center' }]}>{body}</Text>
+  </View>;
+}
+
+export function Progress({ value, total, label }: { value: number; total: number; label: string }) {
+  return <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: total, now: Math.min(value, total) }}
+    style={{ height: 8, backgroundColor: '#E8ECDF', borderRadius: 4, overflow: 'hidden' }}>
+    <View style={{ height: 8, width: `${Math.min(100, total ? value / total * 100 : 0)}%`, backgroundColor: colors.green, borderRadius: 4 }} />
+  </View>;
 }

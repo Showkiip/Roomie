@@ -1,8 +1,51 @@
 # Roomie
 A shared apartment app in development for TAM.
-Implemented: create/join apartments, invitation QR codes and camera scanning, saved anonymous sessions, apartment-scoped
-roommate lists, shared Shopping, Dashboard and Apartment navigation, a local browser phone preview
-and PostgreSQL persistence. Chores, Money, events and announcements are the next milestones.
+Implemented: anonymous create/join, short invitation codes and QR scanning, saved device sessions,
+a redesigned Home/Shopping/Chores/Money/Apartment interface, shared shopping and assigned chores,
+equal and custom expense splits, personal balances and recorded payments, flexible shared funds,
+and shared receipt drafts with each roommate selecting their own items. PostgreSQL persists the
+household data. Photo receipt reading is available when a server-side OpenAI key is configured.
+
+## New household features
+
+- **Home:** your balance, your pending chores, shopping count, and an invitation shortcut.
+- **Shopping:** one shared list, suggestions, search, completion, and removal confirmation.
+- **Chores:** assign a roommate or leave a task open to anyone, set an optional due date, complete
+  or reopen it, and filter To do/Mine/Done.
+- **Money:** choose who paid and who shares an expense, then split equally or enter exact custom
+  amounts. Roomie allocates remaining cents deterministically. Each person sees their own balance;
+  Settle up records a payment already made outside the app.
+- **Shared funds:** create a goal such as Party food. Roommates record their own contributions;
+  the bar shows the total, remaining amount, or surplus. Contributions do not change expense balances.
+- **Receipts:** enter items manually or photograph a receipt. Review the names, prices and printed
+  total before sharing. Each roommate can tap only their own dot; selected roommates share an item.
+  The creator finalizes the split when every item is claimed, or chooses an equal split with selected
+  roommates. Drafts can be discarded by their creator. Finalized receipts become expenses.
+
+New apartments use six-character invitation codes. Existing 12-character codes still work.
+Choose EUR or CZK at creation; existing apartments keep their currency. Screens refresh on focus,
+pull-to-refresh and every 10 seconds while the tab and app are active. This is polling, not instant push.
+Financial writes include transactionally stored retry identifiers so retrying the same entry cannot
+record it twice. If a save is uncertain, retry in the open form; do not reload until it is confirmed.
+
+### Enable photo receipt reading
+
+In `backend/.env`, add `OPENAI_API_KEY` and optionally `RECEIPT_MODEL=gpt-4.1-mini`, then restart
+the API. Keep the key on the server; never use an `EXPO_PUBLIC_` key. With no key configured,
+receipt entry and shared item splitting still work. The scan flow explains that the photo is sent
+to OpenAI. Roomie does not store the photo. Scanning reads only items and prices, with no person
+assignment. Mismatched receipt currency is rejected, and prices remain editable before sharing.
+
+The camera uses the existing expo-camera dependency. Native camera capture and the updated
+permission text still require a device build and physical-phone acceptance.
+
+### Local database port
+
+Docker now binds to `127.0.0.1:5433` by default to avoid a separate local PostgreSQL installation
+on port 5432. The example `DATABASE_URL` matches this. Set `ROOMIE_DATABASE_PORT` before
+`docker compose up -d` to use another port and update `backend/.env` to match. Existing volumes
+are preserved; apply the new household tables with `npm run migrate` from `backend`.
+
 
 ## Prerequisites
 VS Code, Node.js 22 or 24 LTS with npm, Git, Docker Desktop and a web browser.
@@ -89,7 +132,7 @@ features still need a real phone or Android/iOS emulator before release.
 
 ### Test two roommates on one computer
 1. In your normal browser, choose **Add apartment** in the app and create an apartment as Alex.
-2. In Apartment, select and copy the 12-character invitation code.
+2. In Apartment, select and copy the invitation code.
 3. Open an incognito/private browser window at http://localhost:8081/preview.html.
 4. In the app, choose **Join apartment**, enter Sam and the code, then submit the form.
 5. In the first window, open Apartment or press **Refresh roommates**. Both names should appear.
@@ -221,10 +264,16 @@ requires Metro; a standalone assessment APK and a deployed backend still need to
 ## First milestone
 Create/join with saved sessions and server persistence is implemented and can be tested with two
 independent browser profiles. Verify this flow on two physical phones before native acceptance.
-Shared Shopping is implemented. Next: implement Chores using the same authenticated apartment scope.
+Shared Shopping, Chores, Money, funds and receipt splitting are implemented. Events and announcements remain future work.
 See docs/SIX_WEEK_PLAN.md and docs/API_AND_DATA.md.
 
 Official references checked 6 October 2026:
 - https://docs.expo.dev/more/create-expo/
 - https://docs.expo.dev/build-reference/apk/
 - https://expressjs.com/en/guide/migrating-5/
+
+Implementation references:
+- [Expo SDK 57](https://docs.expo.dev/versions/v57.0.0/)
+- [Expo Camera](https://docs.expo.dev/versions/v57.0.0/sdk/camera/)
+- [OpenAI image input](https://developers.openai.com/api/docs/guides/images-vision)
+- [OpenAI structured output](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses)

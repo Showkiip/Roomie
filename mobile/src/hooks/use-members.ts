@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { useSession } from '../context/session';
 import { Member } from '../lib/api';
+import { AppState } from 'react-native';
 
 export function useMembers() {
   const { request } = useSession();
@@ -28,7 +29,8 @@ export function useMembers() {
   useFocusEffect(useCallback(() => {
     active.current = true;
     void refresh();
-    return () => { active.current = false; sequence.current += 1; };
+    const interval = setInterval(() => { if (AppState.currentState === 'active') void refresh(); }, 10000);
+    return () => { active.current = false; sequence.current += 1; clearInterval(interval); };
   }, [refresh]));
 
   return { members, loading, error, refresh };

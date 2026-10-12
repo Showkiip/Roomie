@@ -66,7 +66,7 @@ describe('apartment onboarding with PostgreSQL', { concurrency: false }, () => {
     assert.equal(creator.apartment.name, 'Maple House');
     assert.equal(creator.member.displayName, 'Alex');
     assert.equal(creator.member.apartmentId, creator.apartment.id);
-    assert.match(creator.apartment.inviteCode, /^[A-F0-9]{12}$/);
+    assert.match(creator.apartment.inviteCode, /^[A-Z2-9]{6}$/);
     assert.match(creator.token, /^[A-Za-z0-9_-]{43}$/);
     const { rows: [stored] } = await pool.query('SELECT * FROM sessions WHERE member_id = $1', [creator.member.id]);
     assert.equal(stored.token_hash, createHash('sha256').update(creator.token).digest('hex'));

@@ -8,10 +8,12 @@ test('invite links round trip and normalize lowercase codes', () => {
   assert.equal(parseApartmentInvite('roomie://join/?inviteCode=abc123def456'), 'ABC123DEF456');
   assert.equal(parseApartmentInvite('roomie://join?inviteCode=%41BC123DEF456'), 'ABC123DEF456');
   assert.equal(parseApartmentInvite(' abc123def456 '), 'ABC123DEF456');
+  assert.equal(parseApartmentInvite(' brno42 '), 'BRNO42');
+  assert.equal(parseApartmentInvite(apartmentInviteLink('BRNO42')), 'BRNO42');
 });
 
 test('reject invalid codes and malformed or unrelated QR payloads', () => {
-  for (const value of ['', 'ABC123', 'ABC123DEF4567', 'GBC123DEF456', 'roomie://join',
+  for (const value of ['', 'ABC12', 'ABC123DEF4567', 'GBC123DEF456', 'roomie://join',
     'https://example.com/join?inviteCode=ABC123DEF456', 'roomie://other?inviteCode=ABC123DEF456',
     'roomie://join/other?inviteCode=ABC123DEF456', 'roomie://user@join?inviteCode=ABC123DEF456',
     'roomie://join:8080?inviteCode=ABC123DEF456', 'roomie://join?inviteCode=ABC123DEF456#other',
