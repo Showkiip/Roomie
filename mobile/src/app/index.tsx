@@ -27,6 +27,7 @@ export default function Welcome() {
       <HomeIllustration />
       <View style={[styles.row, { justifyContent: 'space-between', paddingHorizontal: 7 }]}>{([['money', 'Fair shares'], ['chores', 'Teamwork'], ['shopping', 'One list']] as const).map(([icon, label]) => <View key={icon} style={{ alignItems: 'center', gap: 8 }}><Icon name={icon} size={22} /><Text style={[styles.label, { fontSize: 12 }]}>{label}</Text></View>)}</View>
       <View style={{ gap: 10 }}><Button title="Create an apartment" onPress={() => router.push('/create')} /><Button title="Join my roommates" secondary onPress={() => router.push('/join')} /></View>
+      <Button title="Recover my existing profile" secondary onPress={() => router.push('/recover')} />
       <Text style={[styles.muted, { textAlign: 'center' }]}>Just your name and an apartment code.{'\n'}No email. No password.</Text>
     </>}
   </Screen>;

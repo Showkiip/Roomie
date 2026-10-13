@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { balanceTransfers, equalShares, MAX_MINOR } from './money.js';
 import { readReceipt } from './receipt-reader.js';
+import { addDays, recurrenceDates, rotationMember } from './recurrence.js';
 
-export function registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader = readReceipt }) {
+export function registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader = readReceipt, today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date()) }) {
   const fail = (status, message) => { throw new HttpError(status, message); };
   const uuid = value => {
     if (typeof value !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value)) fail(400, 'Invalid record.');
@@ -45,39 +46,107 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     });
     res.status(result.status).json(result.body);
   }
-  const choreFrom = row => ({ id: row.id, title: row.title, assignedTo: row.assigned_to, dueDate: row.due_date, completed: row.completed, createdBy: row.created_by, createdAt: row.created_at });
+  const choreFrom = row => ({ id: row.id, title: row.title, assignedTo: row.assigned_to, dueDate: row.due_date, completed: row.completed, createdBy: row.created_by, createdAt: row.created_at,
+    repeat: row.series_id ? { id: row.series_id, intervalDays: row.interval_days, rotationMemberIds: row.rotation_member_ids, active: row.series_active } : null });
+  const choreSelect = `SELECT c.*, to_char(c.due_date,'YYYY-MM-DD') AS due_date, s.interval_days, s.rotation_member_ids, s.active AS series_active
+    FROM chores c LEFT JOIN chore_series s ON s.id=c.series_id`;
+  async function generateChores(client, apartmentId) {
+    const { rows: series } = await client.query(`SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date,to_char(generated_through,'YYYY-MM-DD') AS generated_through
+      FROM chore_series WHERE apartment_id=$1 AND active ORDER BY id FOR UPDATE`, [apartmentId]);
+    for (const s of series) {
+      const dates = recurrenceDates(s, addDays(s.generated_through, s.interval_days), today());
+      for (const due of dates) await client.query(`INSERT INTO chores (id,apartment_id,title,assigned_to,due_date,created_by,series_id)
+        VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (series_id,due_date) WHERE series_id IS NOT NULL DO NOTHING`, [randomUUID(), apartmentId, s.title, rotationMember(s, due), due, s.created_by, s.id]);
+      if (dates.length) await client.query('UPDATE chore_series SET generated_through=$1 WHERE id=$2', [dates.at(-1), s.id]);
+    }
+  }
   app.get('/chores', authenticate, async (req, res) => {
-    const { rows } = await pool.query('SELECT *, to_char(due_date, \'YYYY-MM-DD\') AS due_date FROM chores WHERE apartment_id = $1 ORDER BY completed, chores.due_date NULLS LAST, created_at DESC', [req.session.apartment.id]);
+    const { rows } = await transaction(pool, async client => {
+      await generateChores(client, req.session.apartment.id);
+      return client.query(`${choreSelect} WHERE c.apartment_id=$1 ORDER BY c.completed,c.due_date NULLS LAST,c.created_at DESC`, [req.session.apartment.id]);
+    });
     res.json({ chores: rows.map(choreFrom) });
   });
   app.post('/chores', authenticate, async (req, res) => {
     const title = textField(req.body, 'title', 'Chore name', 120);
-    const result = await transaction(pool, async client => {
+    const work = async client => {
       const assigned = req.body.assignedTo == null ? null : await member(client, req.session.apartment.id, req.body.assignedTo);
-      return client.query('INSERT INTO chores (id, apartment_id, title, assigned_to, due_date, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *, to_char(due_date, \'YYYY-MM-DD\') AS due_date', [randomUUID(), req.session.apartment.id, title, assigned, date(req.body.dueDate), req.session.member.id]);
-    });
-    res.status(201).json({ chore: choreFrom(result.rows[0]) });
+      const due = date(req.body.dueDate);
+      const intervalDays = req.body.intervalDays ?? 0;
+      if (![0,1,7,14].includes(intervalDays)) fail(400, 'Choose once, daily, weekly or every two weeks.');
+      let seriesId = null;
+      let rotation = [];
+      if (intervalDays) {
+        if (!due || due < addDays(today(), -365) || due > addDays(today(), 365)) fail(400, 'Choose a first date within one year for a repeating chore.');
+        rotation = await participants(client, req.session.apartment.id, req.body.rotationMemberIds);
+        seriesId = randomUUID();
+        await client.query('INSERT INTO chore_series (id,apartment_id,title,start_date,interval_days,rotation_member_ids,generated_through,created_by) VALUES ($1,$2,$3,$4,$5,$6,$4,$7)', [seriesId, req.session.apartment.id, title, due, intervalDays, rotation, req.session.member.id]);
+      }
+      const id = randomUUID();
+      await client.query('INSERT INTO chores (id,apartment_id,title,assigned_to,due_date,created_by,series_id) VALUES ($1,$2,$3,$4,$5,$6,$7)', [id, req.session.apartment.id, title, seriesId ? rotation[0] : assigned, due, req.session.member.id, seriesId]);
+      await generateChores(client, req.session.apartment.id);
+      const result=await client.query(`${choreSelect} WHERE c.id=$1`, [id]);
+      return {chore:choreFrom(result.rows[0])};
+    };
+    if(req.body.requestId !== undefined)return financial(req,res,work);
+    res.status(201).json(await transaction(pool,work));
   });
   app.patch('/chores/:id', authenticate, async (req, res) => {
     if (typeof req.body?.completed !== 'boolean') fail(400, 'Completed must be true or false.');
-    const { rows: [row] } = await pool.query('UPDATE chores SET completed = $1 WHERE id = $2 AND apartment_id = $3 RETURNING *, to_char(due_date, \'YYYY-MM-DD\') AS due_date', [req.body.completed, uuid(req.params.id), req.session.apartment.id]);
-    if (!row) fail(404, 'This chore is no longer available.');
-    res.json({ chore: choreFrom(row) });
+    const result = await transaction(pool, async client => {
+      const updated = await client.query('UPDATE chores SET completed=$1 WHERE id=$2 AND apartment_id=$3', [req.body.completed, uuid(req.params.id), req.session.apartment.id]);
+      if (!updated.rowCount) fail(404, 'This chore is no longer available.');
+      return client.query(`${choreSelect} WHERE c.id=$1`, [req.params.id]);
+    });
+    res.json({ chore: choreFrom(result.rows[0]) });
   });
   app.delete('/chores/:id', authenticate, async (req, res) => {
     const result = await pool.query('DELETE FROM chores WHERE id = $1 AND apartment_id = $2', [uuid(req.params.id), req.session.apartment.id]);
     if (!result.rowCount) fail(404, 'This chore is no longer available.');
     res.status(204).end();
   });
+  app.post('/chore-series/:id/stop', authenticate, async (req, res) => {
+    const result = await transaction(pool, async client => {
+      const { rows: [series] } = await client.query('SELECT * FROM chore_series WHERE id=$1 AND apartment_id=$2 FOR UPDATE', [uuid(req.params.id), req.session.apartment.id]);
+      if (!series) fail(404, 'This repeating chore is no longer available.');
+      if (series.created_by !== req.session.member.id) fail(403, 'The roommate who created this chore can stop its repeat.');
+      await client.query('UPDATE chore_series SET active=false WHERE id=$1', [series.id]);
+      await client.query('DELETE FROM chores WHERE series_id=$1 AND due_date > $2 AND NOT completed', [series.id, today()]);
+      return { saved: true };
+    });
+    res.json(result);
+  });
+  app.get('/reminders', authenticate, async (req, res) => {
+    const result = await transaction(pool, async client => {
+      await generateChores(client, req.session.apartment.id);
+      const end = addDays(today(), 30);
+      const { rows: chores } = await client.query(`SELECT id,series_id,title,to_char(due_date,'YYYY-MM-DD') AS due_date FROM chores
+        WHERE apartment_id=$1 AND assigned_to=$2 AND NOT completed AND due_date BETWEEN $3 AND $4`, [req.session.apartment.id,req.session.member.id,today(),end]);
+      const reminders = new Map(chores.map(c => {
+        const key = c.series_id ? `${c.series_id}:${c.due_date}` : c.id;
+        return [key, { key, title: c.title, dueDate: c.due_date }];
+      }));
+      const { rows: series } = await client.query(`SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date,to_char(generated_through,'YYYY-MM-DD') AS generated_through FROM chore_series WHERE apartment_id=$1 AND active`, [req.session.apartment.id]);
+      for (const s of series) for (const due of recurrenceDates(s, addDays(s.generated_through,s.interval_days),end,31)) {
+        if (due >= today() && rotationMember(s,due) === req.session.member.id) {
+          const key = `${s.id}:${due}`; reminders.set(key,{ key,title:s.title,dueDate:due });
+        }
+      }
+      const { rows: receipts } = await client.query(`SELECT r.id,r.description,r.created_at AS "createdAt" FROM receipts r WHERE r.apartment_id=$1 AND r.expense_id IS NULL
+        AND EXISTS (SELECT 1 FROM receipt_items i WHERE i.receipt_id=r.id AND NOT EXISTS (SELECT 1 FROM receipt_claims c WHERE c.item_id=i.id AND c.member_id=$2))`, [req.session.apartment.id,req.session.member.id]);
+      return { chores:[...reminders.values()].sort((a,b) => a.dueDate.localeCompare(b.dueDate)), receipts };
+    });
+    res.json(result);
+  });
 
   async function balances(client, apartmentId) {
     const { rows } = await client.query(`
       SELECT m.id AS "memberId", m.display_name AS "displayName", COALESCE(sum(entries.amount),0)::bigint AS balance
       FROM members m LEFT JOIN (
-        SELECT paid_by AS member_id, total_minor::bigint AS amount FROM expenses WHERE apartment_id=$1
-        UNION ALL SELECT s.member_id, -s.amount_minor::bigint FROM expense_shares s JOIN expenses e ON e.id=s.expense_id WHERE e.apartment_id=$1
-        UNION ALL SELECT from_member, amount_minor::bigint FROM settlements WHERE apartment_id=$1
-        UNION ALL SELECT to_member, -amount_minor::bigint FROM settlements WHERE apartment_id=$1
+        SELECT paid_by AS member_id, total_minor::bigint AS amount FROM expenses WHERE apartment_id=$1 AND voided_at IS NULL
+        UNION ALL SELECT s.member_id, -s.amount_minor::bigint FROM expense_shares s JOIN expenses e ON e.id=s.expense_id WHERE e.apartment_id=$1 AND e.voided_at IS NULL
+        UNION ALL SELECT from_member, amount_minor::bigint FROM settlements WHERE apartment_id=$1 AND voided_at IS NULL
+        UNION ALL SELECT to_member, -amount_minor::bigint FROM settlements WHERE apartment_id=$1 AND voided_at IS NULL
       ) entries ON entries.member_id=m.id WHERE m.apartment_id=$1 GROUP BY m.id ORDER BY m.created_at, m.id`, [apartmentId]);
     return rows.map(({ balance, ...row }) => ({ ...row, balanceMinor: Number(balance) }));
   }
@@ -93,14 +162,14 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     const result = await transaction(pool, async client => {
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
       const people = await balances(client, apartmentId);
-      const expenses = await client.query(`SELECT e.id,e.description,e.total_minor AS "totalMinor",e.paid_by AS "paidBy",e.created_at AS "createdAt",
+      const expenses = await client.query(`SELECT e.id,e.description,e.total_minor AS "totalMinor",e.paid_by AS "paidBy",e.created_by AS "createdBy",e.created_at AS "createdAt",e.voided_at AS "voidedAt",e.voided_by AS "voidedBy",e.correction_reason AS "correctionReason",
         (SELECT json_agg(json_build_object('memberId',s.member_id,'amountMinor',s.amount_minor)) FROM expense_shares s WHERE s.expense_id=e.id) AS shares
         FROM expenses e WHERE apartment_id=$1 ORDER BY created_at DESC LIMIT 100`, [apartmentId]);
       const funds = await client.query(`SELECT c.id,c.title,c.target_minor AS "targetMinor", c.created_by AS "createdBy",
-        COALESCE((SELECT sum(amount_minor) FROM contribution_entries WHERE contribution_id=c.id),0)::bigint AS contributed,
-        COALESCE((SELECT json_agg(json_build_object('id',e.id,'memberId',e.member_id,'amountMinor',e.amount_minor) ORDER BY e.created_at) FROM contribution_entries e WHERE e.contribution_id=c.id),'[]') AS entries
+        COALESCE((SELECT sum(amount_minor) FROM contribution_entries WHERE contribution_id=c.id AND voided_at IS NULL),0)::bigint AS contributed,
+        COALESCE((SELECT json_agg(json_build_object('id',e.id,'memberId',e.member_id,'amountMinor',e.amount_minor,'voidedAt',e.voided_at,'correctionReason',e.correction_reason) ORDER BY e.created_at) FROM contribution_entries e WHERE e.contribution_id=c.id),'[]') AS entries
         FROM contributions c WHERE apartment_id=$1 ORDER BY created_at DESC`, [apartmentId]);
-      const settlements = await client.query('SELECT id,from_member AS "fromMember",to_member AS "toMember",amount_minor AS "amountMinor",created_at AS "createdAt" FROM settlements WHERE apartment_id=$1 ORDER BY created_at DESC LIMIT 100', [apartmentId]);
+      const settlements = await client.query('SELECT id,from_member AS "fromMember",to_member AS "toMember",amount_minor AS "amountMinor",created_at AS "createdAt",voided_at AS "voidedAt",voided_by AS "voidedBy",correction_reason AS "correctionReason" FROM settlements WHERE apartment_id=$1 ORDER BY created_at DESC LIMIT 100', [apartmentId]);
       return { balances: people, transfers: balanceTransfers(people), expenses: expenses.rows, settlements: settlements.rows, contributions: funds.rows.map(({ contributed, ...fund }) => ({ ...fund, contributedMinor: Number(contributed) })) };
     });
     res.json(result);
@@ -143,6 +212,20 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     await client.query('INSERT INTO contribution_entries (id,contribution_id,member_id,amount_minor) VALUES ($1,$2,$3,$4)', [id, fundId, req.session.member.id, amount(req.body.amountMinor)]);
     return { entryId: id };
   }));
+  for (const [path,table,owner] of [['expenses','expenses','created_by'],['settlements','settlements','from_member'],['contribution-entries','contribution_entries','member_id']]) {
+    app.post(`/${path}/:id/void`,authenticate,async (req,res) => financial(req,res,async client => {
+      const reason = textField(req.body,'reason','Reason for correction',160);
+      const id = uuid(req.params.id);
+      const query = table === 'contribution_entries'
+        ? 'SELECT e.* FROM contribution_entries e JOIN contributions c ON c.id=e.contribution_id WHERE e.id=$1 AND c.apartment_id=$2 FOR UPDATE OF e'
+        : `SELECT * FROM ${table} WHERE id=$1 AND apartment_id=$2 FOR UPDATE`;
+      const { rows:[entry] } = await client.query(query,[id,req.session.apartment.id]);
+      if (!entry) fail(404,'This entry is no longer available.');
+      if (entry[owner] !== req.session.member.id) fail(403,'Only the roommate who recorded this entry can undo it.');
+      if (!entry.voided_at) await client.query(`UPDATE ${table} SET voided_at=now(),voided_by=$1,correction_reason=$2 WHERE id=$3`,[req.session.member.id,reason,id]);
+      return { correctedId:id };
+    },200));
+  }
 
   function receiptItems(value) {
     if (!Array.isArray(value) || !value.length || value.length > 100) fail(400, 'Add between 1 and 100 receipt items.');

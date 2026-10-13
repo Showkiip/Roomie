@@ -11,7 +11,8 @@ most 100,000,000 minor units. Errors: 400 validation, 401 session, 403 ownership
 
 Docker initializes `001_initial.sql` on a new volume. Run `npm run migrate` after pulling changes:
 `002_shopping.sql` adds shopping; `003_household.sql` adds chores, expenses and shares, settlements,
-contribution goals/entries, receipts/items/claims and financial request results. Upgrades are recorded
+contribution goals/entries, receipts/items/claims and financial request results. `004_everyday.sql` adds repeating chore series, correction metadata
+and private recovery hashes. Upgrades are recorded
 and transactional, preserving existing apartments, sessions and data. Never delete a volume to upgrade.
 Docker defaults to host port 5433; `ROOMIE_DATABASE_PORT` overrides it. Match `DATABASE_URL`.
 
@@ -29,7 +30,7 @@ Docker defaults to host port 5433; `ROOMIE_DATABASE_PORT` overrides it. Match `D
 Apartment fields: `id, name, inviteCode, currency, createdAt`. Member fields:
 `id, apartmentId, displayName, createdAt`. Sessions are random 32-byte base64url bearer tokens,
 stored only as SHA-256 hashes with a 30-day expiry. Native storage uses SecureStore; web uses
-localStorage. Losing a token or signing out then joining creates a new member, not account recovery.
+localStorage. Joining with an apartment invitation creates a new member. Private recovery restores the existing member.
 Create/join are transactional and allow 10 requests/IP/10 minutes; the prototype limiter is in memory.
 
 ## Shopping
@@ -46,7 +47,7 @@ idempotent: refresh after an uncertain result before adding again. Offline write
 ## Chores
 
 - `GET /chores` → `{ chores }`, incomplete first, due date then creation order.
-- `POST /chores { title, assignedTo?, dueDate? }` → 201 `{ chore }`.
+- `POST /chores { title, assignedTo?, dueDate?, intervalDays?, rotationMemberIds?, requestId? }` → 201 `{ chore }`.
   Title 1–120 characters, assignee an apartment member or null, due date a valid YYYY-MM-DD or null.
 - `PATCH /chores/:id { completed: boolean }` → `{ chore }`.
 - `DELETE /chores/:id` → 204.
@@ -60,7 +61,9 @@ Every POST below, except scanning, requires a UUID `requestId` in its JSON body.
 in `financial_requests` in the same transaction as the entry. Concurrent writes lock the apartment.
 An identical retry returns the same status and result; changing its path/body with the same key returns
 409. The mobile form retains its key and submitted input after a timeout or server error and offers a
-safe retry. Retry before reloading; an unfinished form is not persisted across application reloads.
+safe retry. The exact pending request is also persisted locally and can be confirmed from Money after
+a reload. Unsubmitted chore, expense, fund, contribution and receipt forms are saved per member.
+Chore creation accepts an optional requestId and uses the same transactional retry result store.
 
 Balance = paid expenses − expense shares + payments sent − payments received.
 Positive means owed, negative means owing. Matching creditors/debtors deterministically simplifies
@@ -124,4 +127,50 @@ apartment isolation, rounding, personalized balances, partial/full settlement, c
 retries, fund totals/surplus, receipt extraction validation, self-only claims, ownership, finalization
 and restart persistence in a temporary PostgreSQL schema. Existing onboarding/shopping tests remain.
 Native camera permissions, capture and QR scanning still require physical-phone acceptance.
-Events, announcements, account recovery, notifications and bank transfers are not implemented.
+Events, announcements, server push notifications and bank transfers are not implemented.
+
+## Recurrence, reminders and corrections
+
+Chore creation accepts `intervalDays` 0 (once), 1, 7 or 14. Repeating chores require a valid first due date
+within one year and an ordered list of unique apartment-member IDs in `rotationMemberIds`.
+The first member takes the first occurrence; subsequent dates rotate deterministically. Chore fields
+add `repeat: null | { id, intervalDays, rotationMemberIds, active }`. Each occurrence has its own ID,
+completion state and due date. GET /chores lazily materializes due occurrences under row locks,
+with a unique series/date index and a generated-through cursor. Completion never advances rotation;
+removing an occurrence does not recreate it. Due dates use the apartment’s current Prague calendar.
+At most 400 overdue occurrences per series are materialized in one read to bound catch-up work.
+
+- `POST /chore-series/:id/stop {}` → `{ saved: true }`, creator only. Stops generation and removes
+  future incomplete occurrences, retaining current/overdue/completed history.
+- `GET /reminders` → `{ chores: [{ key,title,dueDate }], receipts: [{ id,description,createdAt }] }`.
+  Returns only this member’s unfinished assigned chores and pending receipts with items not selected
+  by them. Projects active recurring turns for 30 days; series/date keys stay stable after materialization.
+- `POST /expenses/:id/void { requestId,reason }`, `/settlements/:id/void`, and
+  `/contribution-entries/:id/void` → 200 `{ correctedId }`. Creator/sender/contributor only.
+  A reason is required (1–160 trimmed characters). Corrections set `voided_at,voided_by,correction_reason`
+  and preserve the original rows. Voided entries are excluded from balances and contribution sums.
+  An already-voided entry is not applied twice and retains its first reason. /money includes correction
+  metadata; expenses also expose createdBy. Receipt corrections do not reopen the finalized draft.
+
+Mobile reminder preferences and schedule history are stored per member/device. The native adapter
+requests permission only on explicit enablement, schedules at most 40 future notifications and reconciles
+cancellations/changed times. Persisted schedule timestamps prevent a delivered reminder being scheduled
+again. Logout cancels Roomie notifications. These are local schedules; newly shared data syncs while
+foregrounded, on confirmed writes and at one-minute intervals. Browser uses a truthful unavailable
+adapter and still shows upcoming chores. Physical delivery and notification taps require device testing.
+
+## Identity recovery
+
+- `POST /identity/recovery {}` authenticated → 201 `{ recoveryKey }`, a private `ROOMIE-` prefixed
+  random 32-byte base64url key. Only its SHA-256 hash is stored. Generation replaces the prior key.
+- `DELETE /identity/recovery` authenticated → 204, revoking the key without signing out the device.
+- `POST /identity/recover { recoveryKey,requestId }` public → `{ apartment,member,token,expiresAt }`.
+  Rate limited to 10/IP/10 minutes. Uses the existing member, revokes their previous sessions and consumes
+  the key under a row lock. A different request ID cannot reuse a consumed key. Identical retries derive
+  the same session token via HMAC keyed by the private recovery secret, so a lost response is recoverable
+  without storing plaintext tokens or creating duplicate members. Expired/revoked recovery sessions cannot
+  be reissued by replaying the old request. Other roommates’ sessions are unchanged.
+
+Native recovery attempts use SecureStore; browser attempts use sessionStorage. Recovery secrets are
+submitted in JSON rather than URLs. The UI explains that the key grants profile access and is shown only
+when created. Recovery QR codes encode the private key itself and are distinct from apartment invitations.

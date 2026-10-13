@@ -1,5 +1,32 @@
 # Validation
 
+## Everyday improvements — 13 October 2026
+
+- Added calendar-based recurring chores with daily/weekly/fortnightly schedules, ordered roommate
+  rotation, independent completion per occurrence and creator-controlled stop-repeat behavior.
+- Money corrections preserve original expenses, payments and contributions with a required reason;
+  voided entries no longer affect balances or fund totals. Only the original recorder can undo an entry.
+- Added native/browser calendar fields, chore suggestions, member-scoped saved form drafts,
+  persisted pending financial requests and safe confirmation after reload.
+- Added private profile recovery keys and QR codes, replacement/revocation, same-member recovery,
+  old-device revocation and repeatable recovery after a lost response. No duplicate member is created.
+- Added opt-in local device reminders, per-device category/time preferences, upcoming turn projection,
+  cancellation on changes/logout, deduplication after delivery and notification navigation.
+  Browser accurately marks device notification support unavailable.
+- Mobile lint/types and all 8 mobile tests pass. All 44 backend tests pass. Integration tests use temporary schemas
+  and cover recurrence dates, concurrency, stop/delete behavior, correction ownership/signs and recovery.
+- Real-API browser checks passed at 390 and 360 pixels: expense/payment/contribution correction,
+  saved chore/date/repeat restoration, financial confirmation after response loss plus reload,
+  and profile recovery after response loss plus reload on another browser session.
+- Existing shopping/receipt/settlement flows remained operational. No browser runtime errors occurred.
+- Android/iOS/web production bundle exports passed; native Android project regenerated for new modules.
+- Android debug APK build passed (`:app:assembleDebug`). The APK is in
+  `mobile/android/app/build/outputs/apk/debug/app-debug.apk`; it requires Metro and is not a release build.
+- A lost repeating-chore response followed by reload and saved-entry confirmation created one series
+  and cleared the draft. Concurrent API retry/changed-input tests passed too.
+- Physical-phone camera/notification delivery remains unverified; no connected device was available.
+  Server push, a publicly deployed backend and store distribution are outside this update.
+
 ## App redesign and household features — 12 October 2026
 
 - Redesigned welcome, onboarding, Home, Shopping, Chores, Money and Apartment with a shared
@@ -156,4 +183,4 @@
 - No physical-device onboarding test or standalone release APK/IPA generated.
 - Chores, Money, shared funds and receipt drafts are now implemented; events and announcements remain future work.
 - Physical-device Shopping interaction and sharing between two native devices remain to verify.
-- Account recovery, duplicate-member cleanup and invite-code rotation remain prototype limitations.
+- Private-key recovery is implemented. Recovery without a saved key, duplicate-member cleanup and invite-code rotation remain prototype limitations.

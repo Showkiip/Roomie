@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiError, apiRequest, RequestOptions, Session, SessionResponse } from '../lib/api';
 import { clearToken, readToken, saveToken } from '../lib/session-storage';
+import { householdChanged } from '../lib/household-events';
 
 type SessionContextValue = {
   session: Session | null;
@@ -26,7 +27,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     await clearToken();
     setSession(null);
     setToken(undefined);
-    setNotice('Your session ended. Join again with your apartment invite code.');
+    setNotice('Your session ended. Recover your profile with its private key, or join with an apartment invitation.');
   }, []);
 
   const restore = useCallback(() => readToken()
@@ -68,7 +69,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const request = useCallback(async <T,>(path: string, options: RequestOptions = {}) => {
     try {
-      return await apiRequest<T>(path, { ...options, token });
+      const result=await apiRequest<T>(path, { ...options, token });
+      if(options.method && options.method!=='GET')householdChanged();
+      return result;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) await expireSession();
       throw error;

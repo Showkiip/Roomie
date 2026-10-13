@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 import { useSession } from '../context/session';
 import { ApiError, RequestOptions } from '../lib/api';
 import { requestId } from '../lib/household';
+import { changePending } from '../lib/draft-storage';
 
 export function useResource<T>(path: string) {
   const { request } = useSession();
@@ -39,7 +40,7 @@ export function useResource<T>(path: string) {
 }
 
 export function useFormAction(onSaved: () => void | Promise<void>, financial = false) {
-  const { request } = useSession();
+  const { request, session } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [uncertain, setUncertain] = useState(false);
@@ -50,18 +51,29 @@ export function useFormAction(onSaved: () => void | Promise<void>, financial = f
     running.current = true;
     setBusy(true); setError('');
     const operation = retry.current ?? { path, options: { method, body: financial ? { ...body, requestId: requestId() } : body } };
+    let confirmed = false;
+    const id = financial ? (operation.options.body as { requestId: string }).requestId : '';
     try {
+      if (financial && session) {
+        const payload = operation.options.body as Record<string, unknown>;
+        await changePending(session.member.id,{ id,path:operation.path,options:operation.options,label: String(payload.description ?? payload.title ?? (operation.path.includes('void') ? 'Money correction' : operation.path.includes('settlements') ? 'Payment' : operation.path.includes('contributions') ? 'Contribution' : 'Receipt split')) });
+      }
       await request(operation.path, operation.options);
-      retry.current = null; setUncertain(false);
+      confirmed = true;
       await onSaved();
+      if (financial && session) await changePending(session.member.id,id);
+      retry.current = null; setUncertain(false);
       return true;
     } catch (e) {
-      const unknown = financial && e instanceof ApiError && (e.status === 0 || e.status >= 500);
+      const unknown = financial && (confirmed || (e instanceof ApiError && (e.status === 0 || e.status >= 500)));
       if (unknown) {
         retry.current = operation;
         setUncertain(true);
         setError('We couldn’t confirm the save. Retry this same entry safely; it will only be recorded once.');
-      } else { retry.current = null; setUncertain(false); setError(e instanceof Error ? e.message : 'Could not save. Try again.'); }
+      } else {
+        if (financial && session) await changePending(session.member.id,id).catch(() => undefined);
+        retry.current = null; setUncertain(false); setError(e instanceof Error ? e.message : 'Could not save. Try again.');
+      }
       return false;
     } finally { running.current = false; setBusy(false); }
   }

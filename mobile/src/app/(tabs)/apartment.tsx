@@ -5,6 +5,8 @@ import { Avatar, Button, colors, Header, IconButton, Screen, styles } from '../.
 import { Icon } from '../../components/icon';
 import { useSession } from '../../context/session';
 import { useMembers } from '../../hooks/use-members';
+import { ReminderSettings } from '../../components/reminder-settings';
+import { RecoverySettings } from '../../components/recovery-settings';
 import { apartmentInviteLink } from '../../lib/invitations';
 
 export default function Apartment() {
@@ -37,6 +39,8 @@ export default function Apartment() {
       <Text style={styles.muted}>Select the code to copy it. Share it with your roommates.</Text>
     </View>
     <View style={styles.card}><Text style={styles.section}>The home team</Text>{loading && !members.length ? <ActivityIndicator color={colors.green} /> : null}{error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}{members.map((m, i) => <View key={m.id} style={{ gap: 14 }}>{i ? <View style={styles.rule} /> : null}<View style={styles.row}><Avatar name={m.displayName} id={m.id} size={43} /><Text style={[styles.label, styles.fill, { fontSize: 16 }]}>{m.displayName}</Text>{m.id === session.member.id ? <View style={styles.chip}><Text style={styles.chipText}>You</Text></View> : null}</View></View>)}</View>
-    <View style={styles.card}><Text style={styles.section}>Your little corner</Text><Text style={styles.muted}>Signed in as {session.member.displayName}. Your session is saved on this device.</Text>{message ? <Text style={styles.error} accessibilityRole="alert">{message}</Text> : null}{confirmLogout ? <><Text style={styles.muted}>Signing out keeps your roommate entry and balance. Joining again creates a new entry, so keep this device signed in if you want to keep using your current identity.</Text><Button title="Stay signed in" secondary disabled={signingOut} onPress={() => setConfirmLogout(false)} /><Button title="Confirm sign out" loading={signingOut} onPress={() => { void logout(); }} /></> : <Button title="Sign out on this device" secondary onPress={() => setConfirmLogout(true)} />}</View>
+    <ReminderSettings />
+    <RecoverySettings />
+    <View style={styles.card}><Text style={styles.section}>Your little corner</Text><Text style={styles.muted}>Signed in as {session.member.displayName}. Your session is saved on this device.</Text>{message ? <Text style={styles.error} accessibilityRole="alert">{message}</Text> : null}{confirmLogout ? <><Text style={styles.muted}>Signing out keeps your roommate entry and balance. Save a private recovery key first if you want to restore this same profile later.</Text><Button title="Stay signed in" secondary disabled={signingOut} onPress={() => setConfirmLogout(false)} /><Button title="Confirm sign out" loading={signingOut} onPress={() => { void logout(); }} /></> : <Button title="Sign out on this device" secondary onPress={() => setConfirmLogout(true)} />}</View>
   </Screen>;
 }

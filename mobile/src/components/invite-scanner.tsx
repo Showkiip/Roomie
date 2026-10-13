@@ -2,9 +2,10 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Modal, StyleSheet, Text, View } from 'react-native';
 import { parseApartmentInvite } from '../lib/invitations';
+import { parseRecoveryKey } from '../lib/recovery';
 import { Button, Screen, styles } from './ui';
 
-export function InviteScanner({ onCode, onClose }: { onCode: (code: string) => void; onClose: () => void }) {
+export function InviteScanner({ onCode, onClose, recovery = false }: { onCode: (code: string) => void; onClose: () => void; recovery?: boolean }) {
   const [permission, requestPermission, getPermission] = useCameraPermissions();
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [error, setError] = useState('');
@@ -32,9 +33,9 @@ export function InviteScanner({ onCode, onClose }: { onCode: (code: string) => v
 
   function scanned(data: string) {
     if (consumed.current) return;
-    const code = parseApartmentInvite(data);
+    const code = recovery ? parseRecoveryKey(data) : parseApartmentInvite(data);
     if (!code) {
-      setError('That is not a Roomie apartment invitation. Scan your roommate’s QR code or enter the code instead.');
+      setError(recovery ? 'That is not a private Roomie recovery key. Scan your saved recovery QR code.' : 'That is not a Roomie apartment invitation. Scan your roommate’s QR code or enter the code instead.');
       return;
     }
     consumed.current = true;
@@ -43,8 +44,8 @@ export function InviteScanner({ onCode, onClose }: { onCode: (code: string) => v
 
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <Screen>
-      <Text style={styles.brand}>Scan invitation</Text>
-      <Text style={styles.body}>Ask your roommate to open the Apartment tab and show you their QR code.</Text>
+      <Text style={styles.brand}>{recovery ? 'Scan recovery key' : 'Scan invitation'}</Text>
+      <Text style={styles.body}>{recovery ? 'Scan the private recovery QR code you saved from your own profile.' : 'Ask your roommate to open the Apartment tab and show you their QR code.'}</Text>
       {!permission ? <Text style={styles.body}>Checking camera access…</Text> : !permission.granted ?
         <View style={styles.card}>
           <Text style={styles.title}>Camera access</Text>

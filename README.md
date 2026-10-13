@@ -3,7 +3,8 @@ A shared apartment app in development for TAM.
 Implemented: anonymous create/join, short invitation codes and QR scanning, saved device sessions,
 a redesigned Home/Shopping/Chores/Money/Apartment interface, shared shopping and assigned chores,
 equal and custom expense splits, personal balances and recorded payments, flexible shared funds,
-and shared receipt drafts with each roommate selecting their own items. PostgreSQL persists the
+shared receipt drafts with each roommate selecting their own items, recurring chore rotation,
+money corrections, saved drafts, private profile recovery and opt-in device reminders. PostgreSQL persists the
 household data. Photo receipt reading is available when a server-side OpenAI key is configured.
 
 ## New household features
@@ -11,12 +12,16 @@ household data. Photo receipt reading is available when a server-side OpenAI key
 - **Home:** your balance, your pending chores, shopping count, and an invitation shortcut.
 - **Shopping:** one shared list, suggestions, search, completion, and removal confirmation.
 - **Chores:** assign a roommate or leave a task open to anyone, set an optional due date, complete
-  or reopen it, and filter To do/Mine/Done.
+  or reopen it, and filter To do/Mine/Done. Choose daily, weekly or fortnightly recurrence,
+  select roommates and the first turn. Rotation follows calendar dates independently of completion.
+  A calendar picker and chore suggestions simplify entry; unfinished forms restore on reopening.
 - **Money:** choose who paid and who shares an expense, then split equally or enter exact custom
   amounts. Roomie allocates remaining cents deterministically. Each person sees their own balance;
-  Settle up records a payment already made outside the app.
+  Settle up records a payment already made outside the app. The entry’s creator can undo
+  an expense or payment with a required reason; the original stays visible in the history.
 - **Shared funds:** create a goal such as Party food. Roommates record their own contributions;
   the bar shows the total, remaining amount, or surplus. Contributions do not change expense balances.
+  My contributions lists your entries and lets you undo a mistake without hiding the original.
 - **Receipts:** enter items manually or photograph a receipt. Review the names, prices and printed
   total before sharing. Each roommate can tap only their own dot; selected roommates share an item.
   The creator finalizes the split when every item is claimed, or chooses an equal split with selected
@@ -26,7 +31,32 @@ New apartments use six-character invitation codes. Existing 12-character codes s
 Choose EUR or CZK at creation; existing apartments keep their currency. Screens refresh on focus,
 pull-to-refresh and every 10 seconds while the tab and app are active. This is polling, not instant push.
 Financial writes include transactionally stored retry identifiers so retrying the same entry cannot
-record it twice. If a save is uncertain, retry in the open form; do not reload until it is confirmed.
+record it twice. Pending requests now persist locally: after a reload, open Money and use
+Confirm saved entry to finish the same request safely. Chore creation uses the same retry protection.
+Unsubmitted chore, expense, fund, contribution and receipt forms are saved per member on this device;
+Discard draft clears them. Requests are not automatically submitted while offline.
+
+### Recovery and reminders
+
+In Apartment, use **Manage my recovery key** and save the private text or QR code. On another device,
+choose **Recover my existing profile** from the welcome screen. Recovery restores the same member,
+chores and balance, signs out other devices, and consumes the key. Create another key on the recovered
+device. Creating a new key replaces the previous one; Disable my recovery key revokes it. Keep keys
+private. The server stores only a SHA-256 hash; a lost recovery response can be retried with the same
+request identifier. Native retry secrets use SecureStore; web recovery attempts use sessionStorage.
+
+In Apartment, **Gentle nudges** controls chore/receipt reminders and a preferred time (8 am/6 pm).
+Notifications start disabled and permission is requested only when enabling them. Native reminders
+are scheduled locally for known tasks, including upcoming rotation turns. The app checks for shared
+updates when foregrounded, every minute, and after confirmed writes; it projects the next 30 days.
+Each occurrence/receipt gets at most one delivered reminder. Completed chores, finalized receipts,
+and stopped repeats are reconciled against the local schedule. Tapping a reminder opens its screen.
+Browser preview shows upcoming tasks and accurately marks device notifications unavailable.
+These are local notifications, not server push: roommates’ new changes require opening Roomie to sync.
+
+After pulling this update, run `npm ci` in mobile and `npm run migrate` in backend. Rebuild the native
+app for notifications, the native date picker and AsyncStorage: `npx expo prebuild --platform android`
+then `npm run android`. An old installed debug binary cannot load the new native modules.
 
 ### Enable photo receipt reading
 
@@ -141,8 +171,8 @@ features still need a real phone or Android/iOS emulator before release.
 Regular windows in the same browser profile share a session; use a private window or a different
 browser for the second roommate. Native sessions use SecureStore; browser sessions use localStorage.
 Sessions expire after 30 days. Signing out revokes that device's token and keeps its member entry.
-Joining again after signing out or losing the token creates a new roommate entry; account recovery
-and duplicate-member cleanup are not implemented yet. Protect the invitation code and use HTTPS
+Joining with an apartment invitation after signing out creates a new roommate entry. Use your
+private recovery key to restore your existing identity; duplicate-member cleanup is not implemented. Protect the invitation code and use HTTPS
 for a deployed API.
 
 ## Join an apartment with a QR code

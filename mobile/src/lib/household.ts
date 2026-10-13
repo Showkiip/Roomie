@@ -1,9 +1,11 @@
-export type Chore = { id: string; title: string; assignedTo: string | null; dueDate: string | null; completed: boolean; createdBy: string; createdAt: string };
+export type Chore = { id: string; title: string; assignedTo: string | null; dueDate: string | null; completed: boolean; createdBy: string; createdAt: string; repeat: { id: string; intervalDays: number; rotationMemberIds: string[]; active: boolean } | null };
 export type Share = { memberId: string; amountMinor: number };
-export type Expense = { id: string; description: string; totalMinor: number; paidBy: string; shares: Share[]; createdAt: string };
+export type Correction = { voidedAt: string | null; correctionReason: string | null };
+export type Expense = Correction & { id: string; description: string; totalMinor: number; paidBy: string; createdBy: string; shares: Share[]; createdAt: string };
 export type Transfer = { fromMember: string; toMember: string; amountMinor: number };
-export type Fund = { id: string; title: string; targetMinor: number; contributedMinor: number; createdBy: string; entries: { id: string; memberId: string; amountMinor: number }[] };
-export type Money = { balances: { memberId: string; displayName: string; balanceMinor: number }[]; transfers: Transfer[]; expenses: Expense[]; contributions: Fund[]; settlements: (Transfer & { id: string; createdAt: string })[] };
+export type Fund = { id: string; title: string; targetMinor: number; contributedMinor: number; createdBy: string; entries: (Correction & { id: string; memberId: string; amountMinor: number })[] };
+export type Money = { balances: { memberId: string; displayName: string; balanceMinor: number }[]; transfers: Transfer[]; expenses: Expense[]; contributions: Fund[]; settlements: (Correction & Transfer & { id: string; createdAt: string })[] };
+export type ReminderFeed = { chores: { key: string; title: string; dueDate: string }[]; receipts: { id: string; description: string; createdAt: string }[] };
 export type ReceiptItem = { id: string; name: string; amountMinor: number; memberIds: string[] };
 export type Receipt = { id: string; description: string; paidBy: string; createdBy: string; expenseId: string | null; items: ReceiptItem[]; createdAt: string };
 

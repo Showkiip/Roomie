@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import { registerHousehold } from './household.js';
+import { registerIdentity } from './identity.js';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -98,7 +99,10 @@ async function addMemberSession(client, apartment, displayName) {
     'INSERT INTO members (id, apartment_id, display_name) VALUES ($1, $2, $3) RETURNING *',
     [randomUUID(), apartment.id, displayName],
   );
-  const token = randomBytes(32).toString('base64url');
+  return issueSession(client, apartment, member);
+}
+
+async function issueSession(client, apartment, member, token = randomBytes(32).toString('base64url')) {
   const { rows: [session] } = await client.query(
     "INSERT INTO sessions (token_hash, member_id, expires_at) VALUES ($1, $2, now() + interval '30 days') RETURNING expires_at",
     [tokenHash(token), member.id],
@@ -117,7 +121,7 @@ async function addMemberSession(client, apartment, displayName) {
   };
 }
 
-export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, receiptReader } = {}) {
+export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, receiptReader, today } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(cors());
@@ -234,7 +238,8 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
     res.status(204).end();
   });
 
-  registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader });
+  registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader, today });
+  registerIdentity(app, pool, { authenticate, HttpError, transaction, rateLimiter, issueSession });
 
   app.use((_req, res) => res.status(404).json({ error: 'Endpoint not implemented.' }));
   app.use((error, _req, res, _next) => {
