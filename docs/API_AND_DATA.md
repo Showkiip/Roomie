@@ -12,7 +12,9 @@ most 100,000,000 minor units. Errors: 400 validation, 401 session, 403 ownership
 Docker initializes `001_initial.sql` on a new volume. Run `npm run migrate` after pulling changes:
 `002_shopping.sql` adds shopping; `003_household.sql` adds chores, expenses and shares, settlements,
 contribution goals/entries, receipts/items/claims and financial request results. `004_everyday.sql` adds repeating chore series, correction metadata
-and private recovery hashes. Upgrades are recorded
+and private recovery hashes. `005_flexible_chores.sql` adds calendar-month recurrence, multiple
+assignees, shared assignment mode and an audit history for switched turns. Existing single assignees
+are backfilled into the new array. Upgrades are recorded
 and transactional, preserving existing apartments, sessions and data. Never delete a volume to upgrade.
 Docker defaults to host port 5433; `ROOMIE_DATABASE_PORT` overrides it. Match `DATABASE_URL`.
 
@@ -47,12 +49,22 @@ idempotent: refresh after an uncertain result before adding again. Offline write
 ## Chores
 
 - `GET /chores` → `{ chores }`, incomplete first, due date then creation order.
-- `POST /chores { title, assignedTo?, dueDate?, intervalDays?, rotationMemberIds?, requestId? }` → 201 `{ chore }`.
+- `POST /chores { title, assignedTo?, assignedMemberIds?, dueDate?, intervalDays?, intervalMonths?, assignmentMode?, rotationMemberIds?, requestId? }` → 201 `{ chore }`.
   Title 1–120 characters, assignee an apartment member or null, due date a valid YYYY-MM-DD or null.
+- `POST /chores/batch { requestId, titles, rotationMemberIds, assignmentMode?, dueDate?, intervalDays?, intervalMonths? }`
+  → 201 `{ chores }`. Creates 1–20 unique trimmed titles atomically. Requires at least one selected
+  apartment member. Retrying the same request returns the original whole plan without duplicates.
+- `PATCH /chores/:id/assignment { assignedMemberIds, expectedAssignedMemberIds, reason? }` → `{ chore }`.
+  Select one or more unique apartment members to cover this unfinished occurrence. A stale expected
+  assignment returns 409; an already-saved target is safe to retry. Completed chores must be reopened.
+  The reason defaults to “Roommate unavailable”; otherwise require 1–160 trimmed characters.
+  Records who switched the turn, when, the reason and the before/after assignments.
 - `PATCH /chores/:id { completed: boolean }` → `{ chore }`.
 - `DELETE /chores/:id` → 204.
 
-Chore fields: `id, title, assignedTo, dueDate, completed, createdBy, createdAt`. Anyone in the same
+Chore fields: `id, title, assignedTo, assignedMemberIds, dueDate, completed, createdBy, createdAt,
+assignmentChangedBy, assignmentChangedAt, assignmentReason`. `assignedTo` retains the first assignee
+for older clients; new clients use the full array. Anyone in the same
 apartment can complete, reopen or remove a chore. Date-only strings preserve the chosen calendar day.
 
 ## Financial writes and balance rules
@@ -131,10 +143,17 @@ Events, announcements, server push notifications and bank transfers are not impl
 
 ## Recurrence, reminders and corrections
 
-Chore creation accepts `intervalDays` 0 (once), 1, 7 or 14. Repeating chores require a valid first due date
+Chore creation accepts `intervalDays` 0 (once), 1, 7 or 14, or `intervalMonths: 1` with `intervalDays: 0`.
+Monthly occurrence dates stay anchored to the original calendar day: Jan 31 → Feb 28 → Mar 31
+(Feb 29 in leap years). The new UI offers weekly, every two weeks, monthly and once; existing daily
+repeats remain supported. Repeating chores require a valid first due date
 within one year and an ordered list of unique apartment-member IDs in `rotationMemberIds`.
-The first member takes the first occurrence; subsequent dates rotate deterministically. Chore fields
-add `repeat: null | { id, intervalDays, rotationMemberIds, active }`. Each occurrence has its own ID,
+With `assignmentMode: 'rotate'` (default), the first member takes the first occurrence; subsequent
+dates rotate deterministically. Batch chores stagger their first assignees across the selected list.
+With `'together'`, every selected roommate is assigned each occurrence. One-off batches can share
+chores out or assign them together too. Switching changes only the chosen occurrence, leaving the
+series and future turns untouched. Home, Mine and reminder feeds include each assigned member.
+Chore fields add `repeat: null | { id, intervalDays, intervalMonths, assignmentMode, rotationMemberIds, active }`. Each occurrence has its own ID,
 completion state and due date. GET /chores lazily materializes due occurrences under row locks,
 with a unique series/date index and a generated-through cursor. Completion never advances rotation;
 removing an occurrence does not recreate it. Due dates use the apartment’s current Prague calendar.

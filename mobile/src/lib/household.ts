@@ -1,4 +1,4 @@
-export type Chore = { id: string; title: string; assignedTo: string | null; dueDate: string | null; completed: boolean; createdBy: string; createdAt: string; repeat: { id: string; intervalDays: number; rotationMemberIds: string[]; active: boolean } | null };
+export type Chore = { id: string; title: string; assignedTo: string | null; assignedMemberIds: string[]; dueDate: string | null; completed: boolean; createdBy: string; createdAt: string; assignmentChangedBy: string | null; assignmentChangedAt: string | null; assignmentReason: string | null; repeat: { id: string; intervalDays: number; intervalMonths: number; assignmentMode: 'rotate' | 'together'; rotationMemberIds: string[]; active: boolean } | null };
 export type Share = { memberId: string; amountMinor: number };
 export type Correction = { voidedAt: string | null; correctionReason: string | null };
 export type Expense = Correction & { id: string; description: string; totalMinor: number; paidBy: string; createdBy: string; shares: Share[]; createdAt: string };

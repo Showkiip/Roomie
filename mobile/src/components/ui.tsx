@@ -108,9 +108,9 @@ export function MemberPicker({ members, selected, onSelect, disabled = false, mu
   return <View style={styles.chips}>
     {unassigned ? <Pressable accessibilityRole="button" accessibilityState={{ selected: !selected.length }} disabled={disabled} onPress={() => onSelect(null)} style={[styles.chip, !selected.length && styles.selectedChip]}><Text style={styles.chipText}>Anyone</Text></Pressable> : null}
     {members.map(m => <Pressable key={m.id} accessibilityRole={multiple ? 'checkbox' : 'button'} accessibilityLabel={m.displayName}
-      accessibilityState={{ selected: selected.includes(m.id), checked: selected.includes(m.id), disabled }} disabled={disabled}
+      accessibilityState={{ selected: selected.includes(m.id), checked: selected.includes(m.id), disabled }} aria-checked={multiple ? selected.includes(m.id) : undefined} aria-selected={!multiple ? selected.includes(m.id) : undefined} aria-disabled={disabled} disabled={disabled}
       onPress={() => onSelect(m.id)} style={[styles.chip, selected.includes(m.id) && styles.selectedChip, { flexDirection: 'row', alignItems: 'center', gap: 7 }]}>
-      <Avatar name={m.displayName} id={m.id} size={23} /><Text style={styles.chipText}>{m.displayName}</Text>
+      <Avatar name={m.displayName} id={m.id} size={23} /><Text style={styles.chipText}>{multiple && selected.includes(m.id) ? '✓ ' : ''}{m.displayName}</Text>
     </Pressable>)}
   </View>;
 }

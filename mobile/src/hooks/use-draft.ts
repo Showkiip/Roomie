@@ -26,7 +26,10 @@ export function useDraft<T extends object>(name: string, initial: T) {
     alive.current = true;
     void readLocal<T>(key).then(saved => {
       if (!alive.current) return;
-      if (saved && sameShape(saved, defaults.current)) { current.current = saved; setState(saved); setRestored(true); }
+      if (saved && typeof saved==='object' && !Array.isArray(saved)) {
+        const merged=Object.fromEntries(Object.entries(defaults.current).map(([field,fallback])=>[field,field in saved ? (saved as Record<string,unknown>)[field] : fallback])) as T;
+        if(sameShape(merged,defaults.current)){current.current=merged;setState(merged);setRestored(true);}
+      }
     }).catch(() => { if (alive.current) setError('Your draft could not be restored on this device.'); }).finally(() => { if (alive.current) setReady(true); });
     return () => { alive.current = false; };
   }, [key]);

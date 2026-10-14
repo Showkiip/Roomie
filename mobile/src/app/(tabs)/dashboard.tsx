@@ -13,7 +13,7 @@ export default function Dashboard() {
   const shopping = useResource<{ items: ShoppingItem[] }>('/shopping');
   const money = useResource<Money>('/money');
   if (!session) return null;
-  const mine = chores.data?.chores.filter(c => !c.completed && (c.assignedTo === session.member.id || !c.assignedTo));
+  const mine = chores.data?.chores.filter(c => !c.completed && (c.assignedMemberIds.includes(session.member.id) || !c.assignedMemberIds.length));
   const pending = shopping.data?.items.filter(i => !i.purchased);
   const balance = money.data?.balances.find(b => b.memberId === session.member.id)?.balanceMinor;
   const refreshing = chores.loading || shopping.loading || money.loading;
@@ -37,7 +37,7 @@ export default function Dashboard() {
     </View>
     <View style={styles.row}><Text style={[styles.section, styles.fill]}>On your doorstep</Text><Pressable accessibilityRole="button" onPress={() => router.navigate('/(tabs)/chores')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={styles.label}>All chores →</Text></Pressable></View>
     <View style={[styles.card, { paddingVertical: 9 }]}>
-      {mine?.length ? mine.slice(0, 3).map((c, i) => <Pressable accessibilityRole="button" accessibilityLabel={`View chore ${c.title}`} onPress={() => router.navigate('/(tabs)/chores')} key={c.id} style={{ paddingVertical: 10, gap: 14 }}>{i ? <View style={styles.rule} /> : null}<View style={styles.row}><View style={{ backgroundColor: colors.lilac, padding: 11, borderRadius: 14 }}><Icon name="chores" size={19} /></View><View style={styles.fill}><Text style={styles.label}>{c.title}</Text><Text style={styles.muted}>{c.assignedTo ? 'Yours' : 'Anyone can help'} · {dueLabel(c.dueDate)}</Text></View><Icon name="arrow" size={16} /></View></Pressable>) : chores.data ? <Empty icon="check" title="A little breathing room" body="No chores waiting for you. Enjoy your home." /> : <Text style={styles.muted}>{chores.error ? 'Chores unavailable. Pull down to retry.' : 'Loading chores…'}</Text>}
+      {mine?.length ? mine.slice(0, 3).map((c, i) => <Pressable accessibilityRole="button" accessibilityLabel={`View chore ${c.title}`} onPress={() => router.navigate('/(tabs)/chores')} key={c.id} style={{ paddingVertical: 10, gap: 14 }}>{i ? <View style={styles.rule} /> : null}<View style={styles.row}><View style={{ backgroundColor: colors.lilac, padding: 11, borderRadius: 14 }}><Icon name="chores" size={19} /></View><View style={styles.fill}><Text style={styles.label}>{c.title}</Text><Text style={styles.muted}>{c.assignedMemberIds.length>1 ? 'Shared with you' : c.assignedTo ? 'Yours' : 'Anyone can help'} · {dueLabel(c.dueDate)}</Text></View><Icon name="arrow" size={16} /></View></Pressable>) : chores.data ? <Empty icon="check" title="A little breathing room" body="No chores waiting for you. Enjoy your home." /> : <Text style={styles.muted}>{chores.error ? 'Chores unavailable. Pull down to retry.' : 'Loading chores…'}</Text>}
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel="Invite a roommate" onPress={() => router.navigate('/(tabs)/apartment')} style={[styles.card, styles.row, { backgroundColor: colors.lime }]}>
       <Icon name="apartment" size={30} /><View style={styles.fill}><Text style={styles.section}>Better together</Text><Text style={styles.muted}>Invite your roommates to your home.</Text></View><Icon name="arrow" size={20} />

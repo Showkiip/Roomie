@@ -28,7 +28,7 @@ export default function Money() {
   const refresh = async () => { await Promise.all([money.refresh(), receipts.refresh()]); };
   const pending = usePendingActions(async entry => {
     const contribution = /^\/contributions\/([^/]+)\/entries$/.exec(entry.path);
-    const draftName = entry.path==='/chores' ? 'chore' : entry.path==='/expenses' ? 'expense' : entry.path==='/contributions' ? 'fund' : entry.path==='/receipts' ? 'receipt' : contribution ? `contribution-${contribution[1]}` : null;
+    const draftName = ['/chores','/chores/batch'].includes(entry.path) ? 'chore' : entry.path==='/expenses' ? 'expense' : entry.path==='/contributions' ? 'fund' : entry.path==='/receipts' ? 'receipt' : contribution ? `contribution-${contribution[1]}` : null;
     if (draftName && session) await writeLocal(`roomie.draft.${session.member.id}.${draftName}`,null);
     await refresh();
   });

@@ -56,7 +56,7 @@ export function useFormAction(onSaved: () => void | Promise<void>, financial = f
     try {
       if (financial && session) {
         const payload = operation.options.body as Record<string, unknown>;
-        await changePending(session.member.id,{ id,path:operation.path,options:operation.options,label: String(payload.description ?? payload.title ?? (operation.path.includes('void') ? 'Money correction' : operation.path.includes('settlements') ? 'Payment' : operation.path.includes('contributions') ? 'Contribution' : 'Receipt split')) });
+        await changePending(session.member.id,{ id,path:operation.path,options:operation.options,label: String(payload.description ?? payload.title ?? (operation.path === '/chores/batch' ? 'Chore plan' : operation.path.includes('void') ? 'Money correction' : operation.path.includes('settlements') ? 'Payment' : operation.path.includes('contributions') ? 'Contribution' : 'Receipt split')) });
       }
       await request(operation.path, operation.options);
       confirmed = true;

@@ -1,5 +1,25 @@
 # Validation
 
+## Flexible cleaning plans — 14 October 2026
+
+- Added weekly, every-two-weeks, calendar-month and one-off planning, multi-select chore suggestions
+  and roommates, staggered rotation or working together, and switching an unavailable roommate's turn.
+- Monthly schedules preserve the original day across short months and leap years. Switching affects
+  only the chosen unfinished occurrence, records an audit trail and updates reminder ownership.
+- Applied `005_flexible_chores.sql` without resetting existing household data. Existing daily repeats
+  and single-assignee tasks remain supported; upgraded drafts merge new fields with their defaults.
+- All 53 backend tests and 8 mobile tests pass. Lint and TypeScript pass. New tests cover monthly
+  anchors, shared fortnightly work, atomic validation, concurrent plan retries, switch retries/conflicts,
+  apartment isolation, completed-task restrictions and unchanged future rotation.
+- Real-API Chrome checks pass in independent 390- and 360-pixel sessions: multiple chores/roommates,
+  monthly draft restoration after reload, staggered first turns, switch propagation, Mine filtering,
+  shared fortnightly chores, weekly single-roommate plans, and safe recovery of an interrupted batch
+  save after reload. No runtime exceptions or horizontal overflow. Only generated test data removed.
+- Added visible ticks and explicit accessible checked state to roommate selections after browser testing.
+- Android/iOS/web production bundle exports pass. No new native dependencies were added; physical
+  device acceptance and public deployment remain unverified. Local preview requires the API,
+  PostgreSQL container and Metro to stay running.
+
 ## Everyday improvements — 13 October 2026
 
 - Added calendar-based recurring chores with daily/weekly/fortnightly schedules, ordered roommate

@@ -5,7 +5,7 @@ import { after,before,beforeEach,describe,it } from 'node:test';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
 import { migrate } from '../src/migrations.js';
-import { addDays,recurrenceDates,rotationMember } from '../src/recurrence.js';
+import { addDays,assignedMembers,recurrenceDates,rotationMember } from '../src/recurrence.js';
 
 const schema=`roomie_everyday_test_${randomUUID().replaceAll('-','')}`;
 const admin=new pg.Pool({connectionString:process.env.DATABASE_URL});
@@ -19,6 +19,7 @@ async function request(path,{token=david?.token,body,method=body?'POST':'GET'}={
 const post=(path,body,token)=>request(path,{token,body:{requestId:randomUUID(),...body}});
 const expense=()=>post('/expenses',{description:'Groceries',totalMinor:3000,paidBy:alex.member.id,mode:'equal',memberIds:[david.member.id,alex.member.id]});
 const weekly=(patch={})=>post('/chores',{title:'Clean kitchen',dueDate:today,intervalDays:7,rotationMemberIds:[david.member.id,alex.member.id],...patch});
+const plan=(patch={})=>post('/chores/batch',{titles:['Clean kitchen','Clean washroom'],dueDate:today,intervalDays:7,rotationMemberIds:[david.member.id,alex.member.id],...patch});
 const mine=async()=> (await request('/money')).body;
 
 describe('everyday improvements with PostgreSQL',()=>{
@@ -53,6 +54,80 @@ describe('everyday improvements with PostgreSQL',()=>{
   assert.equal((await request(`/chores/${first.id}`,{method:'DELETE'})).status,204);
   assert.equal((await request('/chores')).body.chores.length,1);
   today='2026-10-27';assert.equal((await request('/chores')).body.chores.find(c=>c.dueDate===today).assignedTo,david.member.id);
+ });
+ it('keeps calendar-month anchors across short months, leap years and year boundaries',()=>{
+  const series={start_date:'2026-01-31',interval_days:0,interval_months:1,rotation_member_ids:['David','Alex']};
+  assert.deepEqual(recurrenceDates(series,'2026-01-31','2026-04-30'),['2026-01-31','2026-02-28','2026-03-31','2026-04-30']);
+  assert.deepEqual(recurrenceDates(series,'2026-02-28','2026-03-31'),['2026-02-28','2026-03-31']);
+  assert.deepEqual(recurrenceDates(series,'2026-03-01','2026-03-30'),[]);
+  assert.equal(rotationMember(series,'2026-02-28'),'Alex');assert.equal(rotationMember(series,'2026-03-31'),'David');
+  assert.deepEqual(recurrenceDates({...series,start_date:'2027-12-31'},'2027-12-31','2028-03-31'),['2027-12-31','2028-01-31','2028-02-29','2028-03-31']);
+  assert.deepEqual(assignedMembers({...series,assignment_mode:'together'},'2026-02-28'),['David','Alex']);
+ });
+ it('creates a monthly multi-chore plan, shares out first turns and restores the month anchor',async()=>{
+  today='2026-01-31';
+  const result=await plan({intervalDays:0,intervalMonths:1});assert.equal(result.status,201);
+  assert.deepEqual(result.body.chores.map(c=>c.assignedMemberIds),[[david.member.id],[alex.member.id]]);
+  assert.ok(result.body.chores.every(c=>c.repeat.intervalMonths===1 && c.repeat.assignmentMode==='rotate'));
+  today='2026-02-28';
+  const february=(await request('/chores')).body.chores.filter(c=>c.dueDate===today);
+  assert.equal(february.length,2);assert.equal(february.find(c=>c.title==='Clean kitchen').assignedTo,alex.member.id);
+  today='2026-03-31';
+  const march=(await request('/chores')).body.chores.filter(c=>c.dueDate===today);
+  assert.equal(march.length,2);assert.equal(march.find(c=>c.title==='Clean kitchen').assignedTo,david.member.id);
+ });
+ it('gives all selected roommates shared fortnightly chores and individual reminder feeds',async()=>{
+  const created=await plan({intervalDays:14,assignmentMode:'together'});assert.equal(created.status,201);
+  assert.ok(created.body.chores.every(c=>c.assignedMemberIds.length===2));
+  for(const token of [david.token,alex.token]){
+   const feed=(await request('/reminders',{token})).body.chores;
+   assert.equal(feed.length,6);assert.ok(feed.some(c=>c.dueDate==='2026-10-27'));
+  }
+  today='2026-10-27';const chores=(await request('/chores')).body.chores;
+  assert.equal(chores.length,4);assert.ok(chores.every(c=>c.assignedMemberIds.includes(alex.member.id) && c.assignedMemberIds.includes(david.member.id)));
+ });
+ it('shares one-off chores out or assigns all selected roommates together without repeats',async()=>{
+  const shared=(await plan({intervalDays:0,dueDate:null})).body.chores;
+  assert.deepEqual(shared.map(c=>c.assignedMemberIds),[[david.member.id],[alex.member.id]]);assert.ok(shared.every(c=>c.repeat===null && c.dueDate===null));
+  const together=(await plan({intervalDays:0,assignmentMode:'together'})).body.chores;
+  assert.ok(together.every(c=>c.assignedMemberIds.length===2 && c.repeat===null));
+ });
+ it('rejects invalid whole plans before writing chores or repeat series',async()=>{
+  for(const patch of [{titles:[]},{titles:['Kitchen',' kitchen ']},{titles:['Valid',' ']},{titles:Array.from({length:21},(_,i)=>`Chore ${i}`)},{rotationMemberIds:[]},{rotationMemberIds:[other.member.id]},{rotationMemberIds:[david.member.id,david.member.id]},{assignmentMode:'bad'},{intervalDays:7,intervalMonths:1},{intervalDays:0,intervalMonths:2}])assert.equal((await plan(patch)).status,400);
+  assert.equal((await request('/chores')).body.chores.length,0);
+  assert.equal((await pool.query('SELECT count(*) FROM chore_series WHERE apartment_id=$1',[david.apartment.id])).rows[0].count,'0');
+ });
+ it('records a whole chore plan once on concurrent retries and rejects changed submissions',async()=>{
+  const patch={requestId:randomUUID()};const replies=await Promise.all([plan(patch),plan(patch)]);
+  assert.ok(replies.every(r=>r.status===201));assert.deepEqual(replies[0].body,replies[1].body);
+  assert.equal((await request('/chores')).body.chores.length,2);
+  assert.equal((await plan({...patch,titles:['Different']})).status,409);
+ });
+ it('switches just one unavailable roommate’s turn, audits once and moves its reminders',async()=>{
+  const first=(await weekly()).body.chore;
+  const body={assignedMemberIds:[alex.member.id],expectedAssignedMemberIds:first.assignedMemberIds,reason:'David is away'};
+  const replies=await Promise.all([request(`/chores/${first.id}/assignment`,{method:'PATCH',body,token:alex.token}),request(`/chores/${first.id}/assignment`,{method:'PATCH',body,token:alex.token})]);
+  assert.ok(replies.every(r=>r.status===200));assert.ok(replies.every(r=>r.body.chore.assignmentReason==='David is away' && r.body.chore.assignmentChangedBy===alex.member.id));
+  assert.equal((await pool.query('SELECT count(*) FROM chore_assignment_changes WHERE chore_id=$1',[first.id])).rows[0].count,'1');
+  assert.ok(!(await request('/reminders')).body.chores.some(c=>c.dueDate===today));
+  assert.ok((await request('/reminders',{token:alex.token})).body.chores.some(c=>c.dueDate===today));
+  today='2026-10-20';assert.equal((await request('/chores')).body.chores.find(c=>c.dueDate===today).assignedTo,alex.member.id);
+  today='2026-10-27';assert.equal((await request('/chores')).body.chores.find(c=>c.dueDate===today).assignedTo,david.member.id);
+ });
+ it('switches a turn to multiple roommates and rejects stale competing assignments',async()=>{
+  const first=(await weekly()).body.chore;
+  const body={assignedMemberIds:[david.member.id,alex.member.id],expectedAssignedMemberIds:first.assignedMemberIds};
+  const changed=await request(`/chores/${first.id}/assignment`,{method:'PATCH',body});assert.equal(changed.status,200);assert.equal(changed.body.chore.assignedMemberIds.length,2);
+  assert.equal((await request(`/chores/${first.id}/assignment`,{method:'PATCH',body:{...body,assignedMemberIds:[alex.member.id]}})).status,409);
+  assert.equal((await request(`/chores/${first.id}/assignment`,{method:'PATCH',body:{...body,expectedAssignedMemberIds:changed.body.chore.assignedMemberIds,assignedMemberIds:[alex.member.id]}})).status,200);
+ });
+ it('enforces switch membership, expected state, unfinished status and apartment isolation',async()=>{
+  const first=(await weekly()).body.chore;const body={assignedMemberIds:[alex.member.id],expectedAssignedMemberIds:first.assignedMemberIds};
+  for(const patch of [{assignedMemberIds:[]},{assignedMemberIds:[other.member.id]},{assignedMemberIds:[alex.member.id,alex.member.id]},{expectedAssignedMemberIds:null},{expectedAssignedMemberIds:['bad']},{reason:''}])assert.equal((await request(`/chores/${first.id}/assignment`,{method:'PATCH',body:{...body,...patch}})).status,400);
+  assert.equal((await request(`/chores/${first.id}/assignment`,{method:'PATCH',body,token:other.token})).status,404);
+  await request(`/chores/${first.id}`,{method:'PATCH',body:{completed:true}});
+  assert.equal((await request(`/chores/${first.id}/assignment`,{method:'PATCH',body})).status,409);
+  assert.equal((await pool.query('SELECT count(*) FROM chore_assignment_changes WHERE chore_id=$1',[first.id])).rows[0].count,'0');
  });
  it('validates repeat participants, recurrence and first dates without writing',async()=>{
   for(const patch of [{intervalDays:2},{rotationMemberIds:[]},{rotationMemberIds:[david.member.id,david.member.id]},{rotationMemberIds:[other.member.id]},{dueDate:null},{dueDate:'2024-01-01'}])assert.equal((await weekly(patch)).status,400);

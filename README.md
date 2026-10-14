@@ -11,10 +11,13 @@ household data. Photo receipt reading is available when a server-side OpenAI key
 
 - **Home:** your balance, your pending chores, shopping count, and an invitation shortcut.
 - **Shopping:** one shared list, suggestions, search, completion, and removal confirmation.
-- **Chores:** assign a roommate or leave a task open to anyone, set an optional due date, complete
-  or reopen it, and filter To do/Mine/Done. Choose daily, weekly or fortnightly recurrence,
-  select roommates and the first turn. Rotation follows calendar dates independently of completion.
-  A calendar picker and chore suggestions simplify entry; unfinished forms restore on reopening.
+- **Chores:** select several tasks (kitchen, washroom, living room, hallway, bins, vacuuming or a
+  custom chore), choose roommates, and repeat weekly, every two weeks or monthly, or do them once.
+  Share chores out with rotating turns, or assign everyone selected to work together. Monthly dates
+  follow calendar months, clamping short months without losing the original day. Complete/reopen
+  each occurrence and filter To do/Mine/Done. **Switch turn** lets you choose one or more covering
+  roommates and add a reason when someone is unavailable; later turns keep their usual rotation.
+  A calendar picker and saved drafts simplify planning. Existing daily repeats remain supported.
 - **Money:** choose who paid and who shares an expense, then split equally or enter exact custom
   amounts. Roomie allocates remaining cents deterministically. Each person sees their own balance;
   Settle up records a payment already made outside the app. The entry’s creator can undo

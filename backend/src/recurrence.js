@@ -8,12 +8,30 @@ export function addDays(value, days) {
   return date.toISOString().slice(0, 10);
 }
 export function rotationMember(series, dueDate) {
-  const index = Math.floor((Date.parse(dueDate) - Date.parse(series.start_date)) / 86400000 / series.interval_days);
+  const index = series.interval_months
+    ? (Number(dueDate.slice(0,4))-Number(series.start_date.slice(0,4)))*12 + Number(dueDate.slice(5,7))-Number(series.start_date.slice(5,7))
+    : Math.floor((Date.parse(dueDate) - Date.parse(series.start_date)) / 86400000 / series.interval_days);
   return series.rotation_member_ids[index % series.rotation_member_ids.length];
 }
+export function occurrenceDate(series,index) {
+  if(!series.interval_months)return addDays(series.start_date,index*series.interval_days);
+  const start=new Date(`${series.start_date}T12:00:00Z`);
+  const year=start.getUTCFullYear();const month=start.getUTCMonth()+index;
+  const last=new Date(Date.UTC(year,month+1,0)).getUTCDate();
+  return new Date(Date.UTC(year,month,Math.min(start.getUTCDate(),last),12)).toISOString().slice(0,10);
+}
+export function assignedMembers(series,dueDate) {
+  return series.assignment_mode==='together' ? [...series.rotation_member_ids] : [rotationMember(series,dueDate)];
+}
 export function recurrenceDates(series, from, to, limit = 400) {
-  const elapsed = Math.max(0, Math.ceil((Date.parse(from) - Date.parse(series.start_date)) / 86400000 / series.interval_days));
+  let index = series.interval_months
+    ? Math.max(0,(Number(from.slice(0,4))-Number(series.start_date.slice(0,4)))*12 + Number(from.slice(5,7))-Number(series.start_date.slice(5,7)))
+    : Math.max(0,Math.ceil((Date.parse(from)-Date.parse(series.start_date))/86400000/series.interval_days));
   const dates = [];
-  for (let date = addDays(series.start_date, elapsed * series.interval_days); date <= to && dates.length < limit; date = addDays(date, series.interval_days)) dates.push(date);
+  while(dates.length<limit){
+    const date=occurrenceDate(series,index++);
+    if(date>to)break;
+    if(date>=from)dates.push(date);
+  }
   return dates;
 }
