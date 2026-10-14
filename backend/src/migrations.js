@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 
-// Docker initializes the foundation (001). This runner upgrades existing databases
-// without deleting their volume; completed upgrades are recorded transactionally.
+// Bootstrap empty hosted databases and upgrade existing databases without clearing
+// their data. Docker may have already initialized the foundation (001).
 export async function migrate(pool) {
   const directory = new URL('../sql/', import.meta.url);
   const files = (await readdir(directory)).filter(name => /^\d{3}_.*\.sql$/.test(name) && !name.startsWith('001_')).sort();
@@ -9,6 +9,8 @@ export async function migrate(pool) {
   try {
     await client.query('BEGIN');
     await client.query("SELECT pg_advisory_xact_lock(hashtext('roomie-migrations'))");
+    const { rows: [foundation] } = await client.query("SELECT to_regclass('apartments') AS table_name");
+    if (!foundation.table_name) await client.query(await readFile(new URL('001_initial.sql', directory), 'utf8'));
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
     for (const name of files) {
       const applied = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [name]);

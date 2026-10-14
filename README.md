@@ -86,6 +86,14 @@ Expo Go and a phone are optional for browser development; use a phone or emulato
 Use Android as the assessment target; test on iOS if available. Install a standalone Android APK
 for final assessment; Expo Go alone is not the final installation package.
 
+## Public browser app
+
+Render deployment is prepared in [render.yaml](render.yaml) and the root Dockerfile. The production
+image serves the web app and API together, initializes an empty hosted PostgreSQL database and
+applies upgrades on startup. See [deployment instructions](docs/DEPLOYMENT.md) to connect the
+private GitHub repository and launch the Blueprint. This setup requires a connected Render account;
+pushing the code by itself does not create a public URL. Free PostgreSQL is a 30-day demo database.
+
 ## Android emulator development
 Install Android Studio and its Android SDK, accept the SDK licenses, then start a virtual phone
 from **Tools > Device Manager**. Keep the backend and PostgreSQL running using the setup below.

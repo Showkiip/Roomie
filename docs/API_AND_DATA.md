@@ -17,6 +17,9 @@ assignees, shared assignment mode and an audit history for switched turns. Exist
 are backfilled into the new array. Upgrades are recorded
 and transactional, preserving existing apartments, sessions and data. Never delete a volume to upgrade.
 Docker defaults to host port 5433; `ROOMIE_DATABASE_PORT` overrides it. Match `DATABASE_URL`.
+The migration runner can also initialize an empty hosted database. Production startup runs it before
+listening and serves the exported web app at `/` with these API endpoints prefixed by `/api`.
+Local API development retains the unprefixed endpoint paths. See [deployment](DEPLOYMENT.md).
 
 ## Apartment and session
 

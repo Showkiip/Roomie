@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node --watch --env-file=.env src/server.js",
     "start": "node --env-file=.env src/server.js",
+    "start:production": "node src/production.js",
     "migrate": "node --env-file=.env src/migrate.js",
     "test": "node --env-file=.env --test"
   },

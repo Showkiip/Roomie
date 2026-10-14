@@ -1,5 +1,25 @@
 # Validation
 
+## Render deployment preparation — 14 October 2026
+
+- Added a production Docker image containing the exported web app and API, same-origin `/api`
+  routing, database initialization and transactional startup migrations, static asset caching,
+  SPA deep-link reload support, proxy-aware invitation limits and database readiness.
+- Local secrets, Git metadata and native build caches are excluded from the image. The runtime runs
+  as the unprivileged `node` user and does not require Metro. Development API behavior is retained.
+- The free-demo `render.yaml` defines a Frankfurt web service and PostgreSQL 17 database over the
+  private network. It passes Render's current official JSON Schema. Free database expiry and account
+  connection requirements are documented in `docs/DEPLOYMENT.md`.
+- Docker build passed. All 58 backend tests pass, including simultaneous empty-database migrations,
+  data preservation on rerun, API authentication, separate client limits behind the proxy, deep-link
+  HTML handling, cached bundles, missing-file 404s and hidden-file protection. Mobile lint/types pass.
+- Real-API production-container checks passed at 390/360 pixels: create/join with two browser sessions,
+  invitation deep link, monthly multi-chore plans, roommate switch, reload and container restart.
+  Sessions and chore data persisted, every API request used the same origin, and no browser runtime
+  errors occurred. Acceptance used a separate disposable database; local household data was retained.
+- No public deployment was performed during preparation: the Render plugin was discovered and
+  suggested but its connection was not yet confirmed. A Git push alone does not provision hosting.
+
 ## Flexible cleaning plans — 14 October 2026
 
 - Added weekly, every-two-weeks, calendar-month and one-off planning, multi-select chore suggestions
