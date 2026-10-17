@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,20 +7,90 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum ExpenseSplitType {
+  EQUAL
+  CUSTOM
+}
+
 model Apartment {
-  id        String   @id @default(cuid())
-  name      String
-  code      String   @unique
-  createdAt DateTime @default(now())
-  members   Member[]
+  id                   String                @id @default(cuid())
+  name                 String
+  code                 String                @unique
+  createdAt            DateTime              @default(now())
+  members              Member[]
+  expenses             Expense[]
+  contributionRequests ContributionRequest[]
 }
 
 model Member {
-  id          String    @id @default(cuid())
-  name        String
-  apartmentId String
-  apartment   Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
-  joinedAt    DateTime  @default(now())
+  id                          String                @id @default(cuid())
+  name                        String
+  apartmentId                 String
+  apartment                   Apartment             @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  joinedAt                    DateTime              @default(now())
+  expensesPaid                Expense[]             @relation("ExpensePayer")
+  expenseShares               ExpenseShare[]
+  contributionRequestsCreated ContributionRequest[] @relation("ContributionCreator")
+  contributions               Contribution[]
 
   @@index([apartmentId])
+}
+
+model Expense {
+  id                  String               @id @default(cuid())
+  title               String
+  amount              Decimal              @db.Decimal(10, 2)
+  splitType           ExpenseSplitType     @default(EQUAL)
+  apartmentId         String
+  apartment           Apartment            @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  paidById            String
+  paidBy              Member               @relation("ExpensePayer", fields: [paidById], references: [id], onDelete: Restrict)
+  shares              ExpenseShare[]
+  contributionRequest ContributionRequest?
+  createdAt           DateTime             @default(now())
+
+  @@index([apartmentId, createdAt])
+  @@index([paidById])
+}
+
+model ExpenseShare {
+  id        String   @id @default(cuid())
+  expenseId String
+  expense   Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  memberId  String
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  amount    Decimal  @db.Decimal(10, 2)
+  createdAt DateTime @default(now())
+
+  @@unique([expenseId, memberId])
+  @@index([memberId])
+}
+
+model ContributionRequest {
+  id            String         @id @default(cuid())
+  title         String
+  targetAmount  Decimal        @db.Decimal(10, 2)
+  apartmentId   String
+  apartment     Apartment      @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  createdById   String
+  createdBy     Member         @relation("ContributionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  expenseId     String         @unique
+  expense       Expense        @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  contributions Contribution[]
+  createdAt     DateTime       @default(now())
+
+  @@index([apartmentId, createdAt])
+}
+
+model Contribution {
+  id        String              @id @default(cuid())
+  requestId String
+  request   ContributionRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  memberId  String
+  member    Member              @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  amount    Decimal             @db.Decimal(10, 2)
+  createdAt DateTime            @default(now())
+
+  @@index([requestId])
+  @@index([memberId])
 }

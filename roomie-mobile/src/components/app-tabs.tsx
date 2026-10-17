@@ -27,6 +27,9 @@ export default function AppTabs() {
           renderingMode="template"
         />
       </NativeTabs.Trigger>
+            <NativeTabs.Trigger name="money">
+        <NativeTabs.Trigger.Label>Money</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
     </NativeTabs>
   );
 }
