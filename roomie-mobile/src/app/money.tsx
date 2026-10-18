@@ -1,18 +1,18 @@
 
-import React, { useCallback, useEffect, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
-  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
 import { clearSession } from '../session';
 
 const API_URL = "http://10.134.15.165:3000";
@@ -415,6 +415,15 @@ export default function MoneyScreen() {
   <Text style={styles.topLabel}>ROOMIE</Text>
 
   <View style={styles.accountActions}>
+   <Pressable
+  style={styles.accountButton}
+  onPress={() => {
+    Alert.alert('Button works', 'Opening Smart Receipt...');
+    router.push('/receipt' as never);
+  }}
+>
+  <Text style={styles.accountButtonText}>📷 Receipt</Text>
+</Pressable>
     <Pressable
       onPress={() => leaveApartment('switch')}
       style={styles.accountButton}

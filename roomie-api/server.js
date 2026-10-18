@@ -1,14 +1,29 @@
-
+require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const { PrismaClient } = require("@prisma/client");
 const { randomBytes } = require("crypto");
+const { GoogleGenAI } = require("@google/genai");
+const multer = require("multer");
 
 const app = express();
 const prisma = new PrismaClient();
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024 },
+});
+
+const gemini = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+});
 
 app.use(cors());
 app.use(express.json());
+
+app.post("/api/test-connection", (req, res) => {
+  console.log("POST TEST REQUEST RECEIVED");
+  res.json({ success: true, message: "Phone connected to Roomie API" });
+});
 
 // -------------------- Helpers --------------------
 
@@ -717,6 +732,476 @@ app.post("/api/apartments/login", async (req, res) => {
     return res.status(500).json({
       message: "Something went wrong while logging in.",
     });
+  }
+});
+app.post(
+  "/api/test-receipt-upload",
+  (req, res, next) => {
+    console.log("1. Receipt upload request reached Express");
+    console.log("Content-Type:", req.headers["content-type"]);
+    next();
+  },
+  upload.single("receipt"),
+  (req, res) => {
+    console.log("2. Multer finished processing the upload");
+
+    if (!req.file) {
+      console.log("No file received");
+      return res.status(400).json({
+        success: false,
+        error: "No image file received",
+      });
+    }
+
+    console.log({
+      name: req.file.originalname,
+      type: req.file.mimetype,
+      size: req.file.size,
+    });
+
+    res.json({
+      success: true,
+      name: req.file.originalname,
+      type: req.file.mimetype,
+      size: req.file.size,
+    });
+  }
+);
+
+app.post("/api/receipts/read", upload.single("receipt"), async (req, res) => {
+  console.log("RECEIPT REQUEST RECEIVED");
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(500).json({
+        error: "Gemini API key is not configured.",
+      });
+    }
+
+    if (!req.file) {
+  console.log("No receipt file received.");
+  return res.status(400).json({
+    error: "Please upload a receipt image.",
+  });
+}
+
+console.log("Receipt file received:", {
+  name: req.file.originalname,
+  type: req.file.mimetype,
+  size: req.file.size,
+});
+
+    if (!req.file.mimetype.startsWith("image/")) {
+      return res.status(400).json({
+        error: "The uploaded file must be an image.",
+      });
+    }
+
+    const interaction = await gemini.interactions.create({
+  model: "gemini-3.8-flash",
+
+  input: [
+    {
+      type: "image",
+      mime_type: req.file.mimetype,
+      data: req.file.buffer.toString("base64"),
+    },
+    {
+      type: "text",
+      text: `
+        Read this receipt carefully.
+        Extract the store name, currency, purchased items,
+        quantities, unit prices, item totals, and final total.
+
+        Return the receipt data as JSON matching this structure.
+        Use null when a value cannot be identified.
+        Do not invent missing prices.
+
+        {
+          "store": "string or null",
+          "currency": "string or null",
+          "items": [
+            {
+              "name": "string",
+              "quantity": 1,
+              "unitPrice": 0,
+              "totalPrice": 0
+            }
+          ],
+          "total": 0
+        }
+      `,
+    },
+  ],
+
+  response_format: {
+    type: "text",
+    mime_type: "application/json",
+    schema: {
+      type: "object",
+      properties: {
+        store: { type: ["string", "null"] },
+        currency: { type: ["string", "null"] },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              quantity: { type: "number" },
+              unitPrice: { type: "number" },
+              totalPrice: { type: "number" },
+            },
+            required: ["name", "quantity", "unitPrice", "totalPrice"],
+          },
+        },
+        total: { type: "number" },
+      },
+      required: ["store", "currency", "items", "total"],
+    },
+  },
+});
+
+const text = interaction.output_text;
+
+if (!text) {
+  return res.status(502).json({
+    error: "The AI did not return receipt data.",
+  });
+}
+
+const receipt = JSON.parse(text);
+
+console.log("Receipt data extracted:", receipt);
+
+return res.json({
+  success: true,
+  receipt,
+});
+} catch (error) {
+  console.error("Receipt reading error:", error);
+
+  return res.status(500).json({
+    error:
+      error instanceof Error
+        ? error.message
+        : "Unknown receipt reading error.",
+  });
+}
+});
+
+ // -------------------- Smart Receipt: Product Claims --------------------
+
+app.post(
+  "/api/receipts/:id/items/:itemId/claim",
+  async (req, res) => {
+    try {
+      const { apartmentCode, memberId } = req.body;
+
+      if (!apartmentCode || !memberId) {
+        return res.status(400).json({
+          error: "Apartment code and member ID are required.",
+        });
+      }
+
+      const receipt = await prisma.receipt.findUnique({
+        where: { id: req.params.id },
+        include: {
+          apartment: { include: { members: true } },
+        },
+      });
+
+      if (!receipt) {
+        return res.status(404).json({ error: "Receipt not found." });
+      }
+
+      if (
+        receipt.apartment.code !==
+        String(apartmentCode).trim().toUpperCase()
+      ) {
+        return res.status(403).json({
+          error: "This receipt belongs to another apartment.",
+        });
+      }
+
+      if (receipt.status !== "OPEN") {
+        return res.status(409).json({
+          error: "This receipt has already been finalized.",
+        });
+      }
+
+      const member = receipt.apartment.members.find(
+        (m) => m.id === memberId
+      );
+
+      if (!member) {
+        return res.status(403).json({
+          error: "You are not a member of this apartment.",
+        });
+      }
+
+      const item = await prisma.receiptItem.findFirst({
+        where: {
+          id: req.params.itemId,
+          receiptId: receipt.id,
+        },
+      });
+
+      if (!item) {
+        return res.status(404).json({
+          error: "Product not found on this receipt.",
+        });
+      }
+
+      const claim = await prisma.receiptClaim.upsert({
+        where: {
+          receiptItemId_memberId: {
+            receiptItemId: item.id,
+            memberId: member.id,
+          },
+        },
+        update: {},
+        create: {
+          receiptItemId: item.id,
+          memberId: member.id,
+        },
+        include: {
+          member: { select: { id: true, name: true } },
+        },
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: "Product claimed successfully.",
+        claim,
+      });
+    } catch (error) {
+      console.error("Claim product error:", error);
+      return res.status(500).json({
+        error: "Could not claim this product.",
+      });
+    }
+  }
+);
+
+app.delete(
+  "/api/receipts/:id/items/:itemId/claim",
+  async (req, res) => {
+    try {
+      const { apartmentCode, memberId } = req.body;
+
+      if (!apartmentCode || !memberId) {
+        return res.status(400).json({
+          error: "Apartment code and member ID are required.",
+        });
+      }
+
+      const receipt = await prisma.receipt.findUnique({
+        where: { id: req.params.id },
+        include: {
+          apartment: { include: { members: true } },
+        },
+      });
+
+      if (!receipt) {
+        return res.status(404).json({ error: "Receipt not found." });
+      }
+
+      if (
+        receipt.apartment.code !==
+        String(apartmentCode).trim().toUpperCase()
+      ) {
+        return res.status(403).json({
+          error: "This receipt belongs to another apartment.",
+        });
+      }
+
+      if (receipt.status !== "OPEN") {
+        return res.status(409).json({
+          error: "This receipt has already been finalized.",
+        });
+      }
+
+      const member = receipt.apartment.members.find(
+        (m) => m.id === memberId
+      );
+
+      if (!member) {
+        return res.status(403).json({
+          error: "You are not a member of this apartment.",
+        });
+      }
+
+      const result = await prisma.receiptClaim.deleteMany({
+        where: {
+          receiptItemId: req.params.itemId,
+          memberId: member.id,
+          receiptItem: {
+            receiptId: receipt.id,
+          },
+        },
+      });
+
+      return res.json({
+        success: true,
+        message: result.count
+          ? "Product claim removed."
+          : "You had not claimed this product.",
+      });
+    } catch (error) {
+      console.error("Remove product claim error:", error);
+      return res.status(500).json({
+        error: "Could not remove this product claim.",
+      });
+    }
+  }
+);
+
+app.post("/api/receipts", async (req, res) => {
+  try {
+    const { apartmentCode, uploaderId, store, currency, total, items } = req.body;
+
+    if (
+      !apartmentCode ||
+      !uploaderId ||
+      !Array.isArray(items) ||
+      items.length === 0
+    ) {
+      return res.status(400).json({
+        error: "Apartment code, uploader, and receipt items are required.",
+      });
+    }
+
+    const parsedTotal = Number(total);
+
+    if (!Number.isFinite(parsedTotal) || parsedTotal <= 0) {
+      return res.status(400).json({ error: "Invalid receipt total." });
+    }
+
+    const validItems = items.every((item) => {
+      const quantity = Number(item.quantity);
+      const unitPrice = Number(item.unitPrice);
+      const totalPrice = Number(item.totalPrice);
+
+      return (
+        typeof item.name === "string" &&
+        item.name.trim().length > 0 &&
+        Number.isFinite(quantity) &&
+        quantity > 0 &&
+        Number.isFinite(unitPrice) &&
+        unitPrice >= 0 &&
+        Number.isFinite(totalPrice) &&
+        totalPrice >= 0
+      );
+    });
+
+    if (!validItems) {
+      return res.status(400).json({ error: "Invalid receipt products." });
+    }
+
+    const apartment = await prisma.apartment.findUnique({
+      where: { code: String(apartmentCode).trim().toUpperCase() },
+      include: { members: true },
+    });
+
+    if (!apartment) {
+      return res.status(404).json({ error: "Apartment not found." });
+    }
+
+    const uploader = apartment.members.find(
+      (member) => member.id === uploaderId
+    );
+
+    if (!uploader) {
+      return res.status(403).json({
+        error: "Uploader is not a member of this apartment.",
+      });
+    }
+
+    const receipt = await prisma.receipt.create({
+      data: {
+        store: typeof store === "string" ? store : null,
+        currency: typeof currency === "string" ? currency : "EUR",
+        total: parsedTotal.toFixed(2),
+        apartmentId: apartment.id,
+        uploaderId: uploader.id,
+        items: {
+          create: items.map((item) => ({
+            name: item.name.trim(),
+            quantity: Number(item.quantity).toFixed(3),
+            unitPrice: Number(item.unitPrice).toFixed(2),
+            totalPrice: Number(item.totalPrice).toFixed(2),
+          })),
+        },
+      },
+      include: {
+        uploader: { select: { id: true, name: true } },
+        items: true,
+      },
+    });
+
+    return res.status(201).json({ success: true, receipt });
+  } catch (error) {
+    console.error("Create receipt error:", error);
+    return res.status(500).json({ error: "Could not save receipt." });
+  }
+});
+
+app.get("/api/receipts/:id", async (req, res) => {
+  try {
+    const { apartmentCode, memberId } = req.query;
+
+    if (!apartmentCode || !memberId) {
+      return res.status(400).json({
+        error: "Apartment code and member ID are required.",
+      });
+    }
+
+    const receipt = await prisma.receipt.findUnique({
+      where: { id: req.params.id },
+      include: {
+        apartment: { select: { code: true, members: true } },
+        uploader: { select: { id: true, name: true } },
+        items: {
+          orderBy: { createdAt: "asc" },
+          include: {
+            claims: {
+              include: {
+                member: { select: { id: true, name: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (
+      !receipt ||
+      receipt.apartment.code !==
+        String(apartmentCode).trim().toUpperCase()
+    ) {
+      return res.status(404).json({ error: "Receipt not found." });
+    }
+
+    const isMember = receipt.apartment.members.some(
+      (member) => member.id === String(memberId)
+    );
+
+    if (!isMember) {
+      return res.status(403).json({
+        error: "You are not a member of this apartment.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      receipt: {
+        ...receipt,
+        apartment: { code: receipt.apartment.code },
+      },
+    });
+  } catch (error) {
+    console.error("Get receipt error:", error);
+    return res.status(500).json({ error: "Could not load receipt." });
   }
 });
 

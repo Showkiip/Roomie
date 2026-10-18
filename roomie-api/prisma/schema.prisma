@@ -12,12 +12,18 @@ enum ExpenseSplitType {
   CUSTOM
 }
 
+enum ReceiptStatus {
+  OPEN
+  FINALIZED
+}
+
 model Apartment {
   id                   String                @id @default(cuid())
   name                 String
   code                 String                @unique
   createdAt            DateTime              @default(now())
   members              Member[]
+  receipts             Receipt[]
   expenses             Expense[]
   contributionRequests ContributionRequest[]
 }
@@ -28,6 +34,8 @@ model Member {
   apartmentId                 String
   apartment                   Apartment             @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
   joinedAt                    DateTime              @default(now())
+  receiptsUploaded            Receipt[]             @relation("ReceiptUploader")
+  receiptClaims               ReceiptClaim[]
   expensesPaid                Expense[]             @relation("ExpensePayer")
   expenseShares               ExpenseShare[]
   contributionRequestsCreated ContributionRequest[] @relation("ContributionCreator")
@@ -46,6 +54,7 @@ model Expense {
   paidById            String
   paidBy              Member               @relation("ExpensePayer", fields: [paidById], references: [id], onDelete: Restrict)
   shares              ExpenseShare[]
+  receipt             Receipt?
   contributionRequest ContributionRequest?
   createdAt           DateTime             @default(now())
 
@@ -92,5 +101,59 @@ model Contribution {
   createdAt DateTime            @default(now())
 
   @@index([requestId])
+  @@index([memberId])
+}
+
+model Receipt {
+  id          String        @id @default(cuid())
+  store       String?
+  currency    String        @default("EUR")
+  total       Decimal       @db.Decimal(10, 2)
+  status      ReceiptStatus @default(OPEN)
+
+  apartmentId String
+  apartment   Apartment     @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+
+  uploaderId  String
+  uploader    Member        @relation("ReceiptUploader", fields: [uploaderId], references: [id], onDelete: Restrict)
+
+  items       ReceiptItem[]
+  expenseId   String?       @unique
+  expense     Expense?      @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([apartmentId, status])
+  @@index([uploaderId])
+}
+
+model ReceiptItem {
+  id         String        @id @default(cuid())
+  receiptId  String
+  receipt    Receipt       @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  name       String
+  quantity   Decimal       @db.Decimal(10, 3)
+  unitPrice  Decimal       @db.Decimal(10, 2)
+  totalPrice Decimal       @db.Decimal(10, 2)
+
+  claims     ReceiptClaim[]
+  createdAt  DateTime      @default(now())
+
+  @@index([receiptId])
+}
+
+model ReceiptClaim {
+  id           String      @id @default(cuid())
+  receiptItemId String
+  receiptItem   ReceiptItem @relation(fields: [receiptItemId], references: [id], onDelete: Cascade)
+
+  memberId     String
+  member       Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  createdAt    DateTime    @default(now())
+
+  @@unique([receiptItemId, memberId])
   @@index([memberId])
 }

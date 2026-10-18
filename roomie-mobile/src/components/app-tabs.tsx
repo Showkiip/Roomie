@@ -30,6 +30,13 @@ export default function AppTabs() {
             <NativeTabs.Trigger name="money">
         <NativeTabs.Trigger.Label>Money</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+       <NativeTabs.Trigger name="receipt">
+        <NativeTabs.Trigger.Label>Receipt</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          src={require('@/assets/images/tabIcons/explore.png')}
+          renderingMode="template"
+        />
+      </NativeTabs.Trigger>
     </NativeTabs>
   );
 }
