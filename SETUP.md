@@ -272,6 +272,10 @@ See [Hostinger and APK setup](docs/HOSTINGER_AND_APK.md) for the production uplo
 package and standalone APK build. Remote teammates need a deployed HTTPS backend
 and PostgreSQL database; the normal local emulator APK contacts your computer.
 
-For a signed iPhone app, see [iPhone and TestFlight setup](docs/IOS_TESTING.md).
+For **free testing on an iPhone**, use [Expo Go setup](docs/FREE_IPHONE_TESTING.md)
+and run `npm run preview:phone` from `mobile/`. On a Mac, double-click
+`scripts/start-free-phone-preview.command` instead.
+
+For a signed iPhone app with paid Apple membership, see [iPhone and TestFlight setup](docs/IOS_TESTING.md).
 On the development Mac, open `scripts/start-ios-testflight.command` to complete
 Apple signing and start the cloud build and submission.

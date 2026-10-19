@@ -1,5 +1,10 @@
 # Roomie on iPhone with TestFlight
 
+For free iPhone testing, follow [Expo Go setup](FREE_IPHONE_TESTING.md). The current
+Apple account has no paid Developer Program team, so TestFlight cannot proceed
+with that account. The rest of this document is optional setup for a future paid
+membership.
+
 Roomie uses the same hosted PostgreSQL backend for Android, iPhone and web. The
 iPhone app needs its own signed iOS build; the Android APK cannot be installed on
 an iPhone.
@@ -8,8 +13,8 @@ an iPhone.
 
 Expo is already signed in on the development Mac, and Roomie is linked at
 [Expo project](https://expo.dev/accounts/showkatali/projects/roomie). The paid
-Apple Developer account still needs to authenticate interactively so EAS can
-configure the distribution certificate and provisioning profile.
+Apple Developer membership is required before EAS can configure the distribution
+certificate and provisioning profile. A normal free Apple ID does not provide it.
 
 On the development Mac, double-click `scripts/start-ios-testflight.command` in
 Finder. Alternatively, open a terminal in the project root and run:
@@ -64,8 +69,8 @@ computer or development server is needed while they use the signed app.
   profile before building. It is a separate workflow from TestFlight.
 - Build numbers increment on EAS for new iOS production builds.
 - On 2026-10-19, Expo project linking and local lint/type checks passed. The
-  initial build attempt stopped before queuing because Apple signing credentials
-  were missing. No iOS build or shareable iPhone installation link exists yet.
+  build attempt stopped before queuing: Apple login succeeded, but the account
+  had no paid developer team. No TestFlight build or install link exists yet.
 
 References: [Expo TestFlight guide](https://docs.expo.dev/submit/testflight/),
 [Apple TestFlight guide](https://developer.apple.com/testflight/),
