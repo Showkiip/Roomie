@@ -265,3 +265,9 @@ The teammate receipt feature now runs inside this existing app. See
 [Receipt workflow and AI setup](docs/RECEIPTS.md) for Gemini/OpenAI configuration,
 gallery upload and Android rebuild instructions. Use `backend/` and `mobile/`;
 no separate teammate API or database is needed.
+
+## Hostinger deployment and remote-test APK
+
+See [Hostinger and APK setup](docs/HOSTINGER_AND_APK.md) for the production upload
+package and standalone APK build. Remote teammates need a deployed HTTPS backend
+and PostgreSQL database; the normal local emulator APK contacts your computer.

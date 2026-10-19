@@ -1,0 +1,44 @@
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+
+const mobile = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const input = process.argv[2];
+if (!input) {
+  console.error('Usage: node scripts/build-test-apk.mjs https://YOUR-ROOMIE-DOMAIN/api');
+  process.exit(1);
+}
+const url = new URL(input);
+if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+  throw Error('Use the public HTTPS API URL without credentials, a query or a fragment.');
+}
+const apiUrl = url.href.replace(/\/+$/, '');
+console.log(`Checking public database health at ${apiUrl}/health/database`);
+const response = await fetch(`${apiUrl}/health/database`, { signal: AbortSignal.timeout(30000), redirect: 'error' });
+if (!response.ok || (await response.json()).status !== 'ok') throw Error('The public backend/database is not ready. Deploy it before building the APK.');
+
+const env = { ...process.env, NODE_ENV: 'production', EXPO_NO_DOTENV: '1', EXPO_PUBLIC_API_URL: apiUrl };
+function run(command, args, cwd) {
+  const result = spawnSync(command, args, { cwd, env, stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw Error(`${command} failed (${result.status}).`);
+}
+if (!existsSync(join(mobile, 'android/gradlew'))) {
+  run(process.execPath, [join(mobile, 'node_modules/expo/bin/cli'), 'prebuild', '--platform', 'android', '--no-install'], mobile);
+}
+// Gradle does not track environment changes in the JS bundle task. Remove its
+// generated bundle so a previously embedded localhost URL cannot be reused.
+await rm(join(mobile, 'android/app/build/generated/assets/react/release'), { recursive: true, force: true });
+run('./gradlew', [':app:assembleRelease', '-PreactNativeArchitectures=arm64-v8a,x86_64', '-Pexpo.useLegacyPackaging=true', '--console=plain'], join(mobile, 'android'));
+const output = join(mobile, '../build/apk');
+await mkdir(output, { recursive: true });
+const target = join(output, 'Roomie-test.apk');
+await cp(join(mobile, 'android/app/build/outputs/apk/release/app-release.apk'), target);
+const hash = createHash('sha256').update(await readFile(target)).digest('hex');
+await writeFile(join(output, 'Roomie-test.apk.sha256'), `${hash}  Roomie-test.apk\n`);
+await writeFile(join(output, 'build-info.json'), JSON.stringify({ apiUrl, builtAt: new Date().toISOString(), architectures: ['arm64-v8a', 'x86_64'], signing: 'Generated Android debug/test key', sha256: hash }, null, 2) + '\n');
+console.log(`Standalone test APK: ${target}`);
+console.log('Uses the generated test signing key. No Metro or Expo Go is needed.');
