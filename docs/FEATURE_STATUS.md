@@ -2,7 +2,8 @@
 
 Updated 19 October 2026. Use [SETUP.md](../SETUP.md) to run the database, backend
 and app. Apply `npm run migrate` in backend after pulling changes. Existing data
-is preserved; no new native dependency was added for these household tools.
+is preserved. The integrated receipt gallery uses `expo-image-picker`; rebuild existing
+Android development apps after pulling (see [Receipts](RECEIPTS.md)).
 
 ## Requirement sources
 
@@ -27,7 +28,7 @@ features. Exact acceptance against the original slides still requires their text
 | Flexible contributions | Shared expenses > Shared funds | Implemented; contributions stay separate from expense debts |
 | Events | Apartment > Household calendar & plans | Implemented with dates, optional time/place, creator editing/deletion and RSVP |
 | Announcements and household communication | Board | Pinned notes, reply threads and author controls |
-| AI purchases and automatic division | Home > Bought things for home? | Receipt extraction with a configured key; reviewed equal arithmetic split works manually too |
+| AI purchases and automatic division | Home > Bought things for home? | Camera/gallery preview, Gemini or OpenAI reading, equal or item-wise claims; manual entry also works |
 | AI chore suggestions | Home / Chores > AI plan | Structured editable drafts; explicit confirmation; requires a backend key |
 | Monthly financial archive and export | Apartment > Spending reports & CSV | Household total, your exact share, corrections, expenses/payments/fund CSV |
 | Personal spending | Apartment > My private expenses | Owner-only dated records, monthly total, edit/delete, photos and CSV |
@@ -62,7 +63,8 @@ Deleting a shopping item or private expense deletes its attached photo. A shared
 expense correction keeps its original entry and reference photo.
 
 The browser downloads CSV files. Android opens its share sheet with CSV **text**;
-native CSV file attachments and gallery import are not implemented. Exports use
+native CSV file attachments and gallery import for reference photos are not implemented.
+Receipt scanning supports native gallery selection in both receipt flows. Exports use
 quotes/escaping and neutralize spreadsheet formulas in user text. Household monthly
 boundaries use Europe/Prague, matching the app's current calendar policy. Private
 entries use their chosen expense date. Reports do not transfer money.
@@ -72,7 +74,7 @@ entries use their chosen expense date. Reports do not transfer money.
 - Original slide-by-slide verification: actual slides are unavailable here.
 - Server push/background sync and event alerts; current chore/receipt alerts are local.
 - Date-range absences and roommate acceptance of cover requests.
-- Native gallery input and CSV file attachments; Android currently uses camera/text sharing.
+- Native reference-photo gallery input and CSV file attachments; receipt gallery input is implemented.
 - Budget limits/categories, recurring bills, currency conversion, board reactions.
 - Live AI quality evaluation after configuring the server API key.
 - Physical-phone camera/notification acceptance, final standalone APK and course deliverables.

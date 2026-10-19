@@ -31,7 +31,7 @@ export function ReceiptSplitForm({members,onClose,onSaved}:{members:Member[];onC
       <View style={[styles.card,{backgroundColor:colors.lilac,borderWidth:0}]}><View style={styles.row}><Icon name="sparkles"/><Text style={[styles.section,styles.fill]}>One receipt. Everyone’s share.</Text></View><Text style={styles.muted}>AI reads the items. Roomie calculates equal shares. You check everything before saving.</Text></View>
       {draft.restored?<Text style={styles.notice}>Your unsaved receipt is ready to continue.</Text>:null}
       <Text style={styles.eyebrow}>01 / Read the receipt</Text>
-      <Button title="Scan receipt with AI" secondary disabled={locked || !capabilities.data?.scanningEnabled} onPress={()=>setScanning(true)}/>
+      <Button title="Scan or upload receipt" secondary disabled={locked} onPress={()=>setScanning(true)}/>
       {!capabilities.data?.scanningEnabled?<Text style={styles.muted}>{capabilities.loading?'Checking photo scanning…':'Photo scanning is unavailable right now. Add items below and Roomie will still split the total.'}</Text>:null}
       {capabilities.error?<Text style={styles.error}>{capabilities.error}</Text>:null}
       <Text style={styles.eyebrow}>02 / Review items & payer</Text>
@@ -50,6 +50,6 @@ export function ReceiptSplitForm({members,onClose,onSaved}:{members:Member[];onC
       <Text style={styles.muted}>Saving records the shared expense and updates apartment balances. Roomie does not transfer money.</Text>
       <Button title="Discard receipt draft" secondary disabled={locked} onPress={()=>{void draft.clear().then(onClose).catch(()=>action.setError('Could not clear this draft.'));}}/>
     </Sheet>
-    {scanning?<ReceiptScanner onClose={()=>setScanning(false)} onRead={result=>{update({items:result.items.map(item=>({name:item.name,price:(item.amountMinor/100).toFixed(2)})),printedTotal:result.totalMinor==null?'':(result.totalMinor/100).toFixed(2)});setScanning(false);}}/>:null}
+    {scanning?<ReceiptScanner onClose={()=>setScanning(false)} onRead={result=>{update({...(result.store?{description:result.store}:{}),items:result.items.map(item=>({name:item.name,price:(item.amountMinor/100).toFixed(2)})),printedTotal:result.totalMinor==null?'':(result.totalMinor/100).toFixed(2)});setScanning(false);}}/>:null}
   </>;
 }

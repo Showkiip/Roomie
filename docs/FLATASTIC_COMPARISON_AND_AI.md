@@ -37,9 +37,11 @@ proof that no Flatastic version has such a feature.
 From Home, tap **Bought things for home?**, or use **Scan receipt & split equally**
 in shared expenses.
 
-1. Photograph the receipt. The existing server-side AI reader extracts item names,
-   line prices and the printed total. The capture screen explains that OpenAI reads
-   the photo. The AI reader does not retain its scan input; it keeps reviewed line items. A user can separately attach a saved reference photo to an expense after saving.
+1. Take a photo or choose one from the gallery, inspect its preview, then tap
+   **Read receipt**. The screen identifies Gemini or OpenAI before upload. The
+   server reads item names, line prices and the printed total without saving the
+   scan image. Only reviewed line items are saved after confirmation. Reference
+   photos remain an explicit, separate attachment.
 2. Review/edit items, prices, receipt total and who paid. With AI unavailable,
    manually entered items use exactly the same automatic split.
 3. All currently loaded roommates are selected by default. Deselect anyone not
@@ -100,8 +102,8 @@ CHORE_AI_MODEL=gpt-4.1-mini
 
 Restart the backend. Keep the actual key out of Git, mobile environment variables
 and chat. An API account with access to the configured model is required. Check
-the receipt and planner capability screens after restart. No new native dependency
-was added in this update; a current development build can load it through Metro.
+the receipt and planner capability screens after restart. Receipt scanning also supports
+Gemini and gallery upload: see [Receipts](RECEIPTS.md) for setup and the native rebuild.
 
 ## Other gaps worth addressing next
 
@@ -112,13 +114,13 @@ was added in this update; a current development build can load it through Metro.
 3. **Workload measurement:** points are household estimates, not measured minutes or
    a frequency-normalized workload guarantee. Rotation shares each job per cycle.
 4. **Mobile media/export convenience:** Android takes photos with the camera; the
-   browser can choose files. Android gallery import and CSV file attachments require
-   additional native modules; current Android export uses the text share sheet.
+   browser can choose files. Receipt gallery input is implemented. Reference-photo gallery import and CSV file
+   attachments remain future work; current Android export uses the text share sheet.
 5. **Expense automation:** recurring rent/bills, explicit budget limits/categories
    and exchange-rate conversion remain future work. Monthly reports and private
    spending do not transfer money or convert apartment currencies.
-6. **Receipt convenience:** per-item participant editing inside quick-split and
-   gallery receipt scanning are still missing. The existing receipt-draft flow
+6. **Receipt convenience:** per-item participant editing inside quick-split is
+   still missing. Camera/gallery scanning works in both receipt flows. The receipt-draft flow
    supports item-specific claiming.
 7. **AI acceptance:** real mixed-language requests and receipts need live evaluation
    once a backend API key is configured. Provider tests currently use mocked responses.

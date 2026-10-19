@@ -30,7 +30,8 @@ export function ReceiptForm({ members, scanningEnabled, onClose, onSaved }: { me
   return <>
     <Sheet title="Who had what?" onClose={onClose} busy={action.locked}>
       <Text style={styles.muted}>Read the receipt, check the items, then let each roommate tap their own dot.</Text>
-      {scanningEnabled ? <Button title="Scan with camera" secondary disabled={action.locked || !draft.ready} onPress={() => setScanning(true)} /> : <Text style={styles.notice}>Photo scanning isn’t connected yet. You can still add items below and share the receipt.</Text>}
+      <Button title="Scan or upload receipt" secondary disabled={action.locked || !draft.ready} onPress={() => setScanning(true)} />
+      {!scanningEnabled ? <Text style={styles.notice}>AI reading is unavailable right now. You can still add items below and share the receipt.</Text> : null}
       <Field label="Receipt name" value={description} onChangeText={setDescription} maxLength={120} editable={!action.locked && draft.ready} />
       <Text style={styles.label}>Who paid?</Text><MemberPicker members={members} selected={[paidBy]} onSelect={id => { if (id) setPaidBy(id); }} disabled={action.locked || !draft.ready} />
       <Text style={styles.section}>Check your items</Text>
@@ -42,6 +43,6 @@ export function ReceiptForm({ members, scanningEnabled, onClose, onSaved }: { me
       <Button title={action.uncertain ? 'Retry the same receipt' : 'Share receipt with roommates'} loading={action.busy} disabled={!draft.ready || !description.trim()} onPress={save} />
       <Button title="Discard receipt draft" secondary disabled={action.locked || !draft.ready} onPress={() => { void draft.clear().then(onClose).catch(() => action.setError("Could not clear this draft.")); }} />
     </Sheet>
-    {scanning ? <ReceiptScanner onClose={() => setScanning(false)} onRead={result => { setItems(result.items.map(i => ({ name: i.name, price: (i.amountMinor / 100).toFixed(2) }))); setPrintedTotal(result.totalMinor === null ? '' : (result.totalMinor / 100).toFixed(2)); setScanning(false); }} /> : null}
+    {scanning ? <ReceiptScanner onClose={() => setScanning(false)} onRead={result => { if (result.store) setDescription(result.store); setItems(result.items.map(i => ({ name: i.name, price: (i.amountMinor / 100).toFixed(2) }))); setPrintedTotal(result.totalMinor === null ? '' : (result.totalMinor / 100).toFixed(2)); setScanning(false); }} /> : null}
   </>;
 }

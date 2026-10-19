@@ -186,10 +186,12 @@ entries `{ id, memberId, amountMinor }`. Payment fields add `id, createdAt` to t
   Duplicate request IDs return the original result; changed input returns 409.
   `/money` expenses expose `receiptItems: [{ name, amountMinor }]` for saved item history.
 
-- `GET /receipts/capabilities` → `{ scanningEnabled }`. Enabled by a server-side `OPENAI_API_KEY`.
-- `POST /receipts/scan { image }` → `{ items: [{ name, amountMinor }], totalMinor, currency }`.
-  Image is a JPEG/PNG/WebP base64 data URL under 4 MB. Photo reading uses the OpenAI Responses
-  API and strict structured output, with `store: false` and a 45-second provider timeout. Roomie
+- `GET /receipts/capabilities` → `{ scanningEnabled, provider }`. Provider is `gemini`, `openai` or null (injected readers report `custom`).
+  `RECEIPT_PROVIDER=auto` prefers a configured `GEMINI_API_KEY`, then `OPENAI_API_KEY`.
+  Explicit `gemini`/`openai` selections require their own key.
+- `POST /receipts/scan { image }` → `{ items: [{ name, amountMinor }], totalMinor, currency, store? }`.
+  Image is a JPEG/PNG/WebP base64 data URL under 4 MB. Photo reading uses Gemini Interactions or OpenAI Responses
+  with structured output, with `store: false` and a 45-second provider timeout. Roomie
   does not persist this scan input or log keys. No roommate IDs or assignments are requested from AI.
   A scan is limited to 10/IP/10 minutes, requires authentication, rejects differing currency,
   invalid/empty items and invalid prices. Client timeout is 55 seconds. No provider key means 503;

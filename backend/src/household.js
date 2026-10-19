@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { balanceTransfers, equalShares, MAX_MINOR } from './money.js';
-import { readReceipt } from './receipt-reader.js';
+import { readHouseholdReceipt, receiptProvider } from './receipt-service.js';
 import { registerChores } from './chores.js';
 import { registerMoneyReports } from './money-reports.js';
 
-export function registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader = readReceipt, chorePlanner, today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date()) }) {
+export function registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader = readHouseholdReceipt, chorePlanner, today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date()) }) {
   const fail = (status, message) => { throw new HttpError(status, message); };
   const uuid = value => {
     if (typeof value !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value)) fail(400, 'Invalid record.');
@@ -147,8 +147,8 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     amount(items.reduce((sum, item) => sum + item.amountMinor, 0));
     return items;
   }
-  const scanningEnabled = () => receiptReader !== readReceipt || !!process.env.OPENAI_API_KEY;
-  app.get('/receipts/capabilities', authenticate, (_req, res) => res.json({ scanningEnabled: scanningEnabled() }));
+  const scanningEnabled = () => receiptReader !== readHouseholdReceipt || !!receiptProvider();
+  app.get('/receipts/capabilities', authenticate, (_req, res) => res.json({ scanningEnabled: scanningEnabled(), provider: receiptReader !== readHouseholdReceipt ? 'custom' : receiptProvider() }));
   // Save the reviewed receipt, exact equal shares and expense as one retry-safe
   // transaction. Scanning itself never creates a financial entry.
   app.post('/receipts/quick-split', authenticate, async (req,res) => financial(req,res,async client => {
@@ -175,7 +175,8 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     const items = receiptItems(result.items);
     if (result.currency && result.currency !== req.session.apartment.currency) fail(400, `This receipt is in ${result.currency}. Your apartment uses ${req.session.apartment.currency}; enter converted prices manually.`);
     const totalMinor = result.totalMinor == null ? null : amount(result.totalMinor);
-    res.json({ items, totalMinor, currency: req.session.apartment.currency });
+    const store = typeof result.store === 'string' ? result.store.trim().slice(0, 120) : '';
+    res.json({ items, totalMinor, currency: req.session.apartment.currency, ...(store ? { store } : {}) });
   });
   app.get('/receipts', authenticate, async (req, res) => {
     const { rows } = await pool.query(`SELECT r.id,r.description,r.paid_by AS "paidBy",r.created_by AS "createdBy",r.expense_id AS "expenseId",r.created_at AS "createdAt",

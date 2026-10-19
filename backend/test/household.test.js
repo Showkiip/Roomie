@@ -117,8 +117,12 @@ describe('household features with PostgreSQL', { concurrency: false }, () => {
   });
   it('reads only receipt lines, validates scan results and rejects other currencies', async () => {
     const image = 'data:image/jpeg;base64,YQ==';
+    const expensesBefore = (await request('/money')).body.expenses.length;
     assert.equal((await post('/receipts/scan', { image: 'https://example.com/receipt' })).status, 400);
     assert.deepEqual((await post('/receipts/scan', { image })).body, scanResult);
+    scanResult = { ...scanResult, store: '  Our local market  ' };
+    assert.equal((await post('/receipts/scan', { image })).body.store, 'Our local market');
+    assert.equal((await request('/money')).body.expenses.length, expensesBefore);
     scanResult = { ...scanResult, currency: 'CZK' };
     assert.equal((await post('/receipts/scan', { image })).status, 400);
     scanResult = { currency: 'EUR', totalMinor: 1, items: [{ name: 'Bad', amountMinor: -1 }] };

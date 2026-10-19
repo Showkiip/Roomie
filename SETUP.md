@@ -67,8 +67,9 @@ OPENAI_API_KEY=
 RECEIPT_MODEL=gpt-4.1-mini
 ```
 
-Leave `OPENAI_API_KEY` empty for normal development. Only photo receipt reading
-needs it; manual receipt entry works without it. Keep any real API key in
+Leave `OPENAI_API_KEY` empty for normal manual development. AI chore planning
+uses it; receipt reading can use Gemini or OpenAI (see [Receipts](docs/RECEIPTS.md)).
+Manual receipt entry and splitting work without keys. Keep any real API key in
 `backend/.env`, never in a mobile `EXPO_PUBLIC_` variable or a Git commit.
 
 `npm run migrate` creates or upgrades the tables without clearing existing data.
@@ -258,8 +259,9 @@ npm test
 For deployment and standalone APK instructions, see [README.md](README.md) and
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-## Merged teammate Money / Smart Receipt app
+## Integrated Smart Receipt
 
-The teammate implementation lives in `roomie-mobile/` and `roomie-api/`.
-See [its run guide](docs/TEAMMATE_APP.md) for the separate database, ports and
-Android emulator steps. Its data and screens are separate from this household app.
+The teammate receipt feature now runs inside this existing app. See
+[Receipt workflow and AI setup](docs/RECEIPTS.md) for Gemini/OpenAI configuration,
+gallery upload and Android rebuild instructions. Use `backend/` and `mobile/`;
+no separate teammate API or database is needed.

@@ -1,5 +1,21 @@
 # Validation
 
+## Integrated receipt workflow — 19 October 2026
+
+The teammate receipt workflow now runs in the existing household app, using the
+original authentication, database, design and exact receipt splitting. Separate
+teammate app/API source copies were removed; their history remains in Git.
+
+- 115 backend tests pass, including Gemini REST parsing/provider selection,
+  OpenAI compatibility, scan validation and review-before-write, item claims,
+  exact splits, retries and the existing household regression suite.
+- 16 mobile tests pass; Expo lint and TypeScript pass.
+- Web production export passes with the receipt gallery module.
+- Gemini/OpenAI calls are mocked in automated tests. No live key is configured
+  locally, so OCR quality is not claimed as verified.
+- See [Receipts](RECEIPTS.md) for run instructions and native rebuild requirements.
+
+
 ## Render deployment preparation — 14 October 2026
 
 - Added a production Docker image containing the exported web app and API, same-origin `/api`

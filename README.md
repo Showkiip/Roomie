@@ -6,7 +6,8 @@ commands, and troubleshooting.
 **Household workflow and AI:** [feature comparison, new design, AI setup and remaining gaps](docs/FLATASTIC_COMPARISON_AND_AI.md).
 Home now includes a personal seven-day chore view, AI-assisted receipt reading with
 a reviewed automatic equal split, AI chore-plan drafts and a shared Noticeboard.
-Live AI requires a server-side OpenAI key; manual flows work without it.
+Receipt reading supports a server-side Gemini or OpenAI key; chore AI uses OpenAI.
+See [the integrated receipt guide](docs/RECEIPTS.md). Manual flows work without keys.
 
 A shared apartment app in development for TAM.
 Chores are the primary workflow: see your turn, divide the work, mark it done and
@@ -17,7 +18,7 @@ a redesigned Home/Chores/Shopping/Board/Apartment interface, shared shopping and
 equal and custom expense splits, personal balances and recorded payments, flexible shared funds,
 shared receipt drafts with each roommate selecting their own items, recurring chore rotation,
 money corrections, saved drafts, private profile recovery and opt-in device reminders. PostgreSQL persists the
-household data. Photo receipt reading is available when a server-side OpenAI key is configured.
+household data. Photo receipt reading supports Gemini or OpenAI with server-side configuration.
 
 ## New household features
 
@@ -28,10 +29,10 @@ household data. Photo receipt reading is available when a server-side OpenAI key
 - **Household plans:** dated maintenance, inspections or meetings with optional time/place and attendance responses.
 - **Reports and personal spending:** monthly household reports, exact personal shares, CSV export and
   separate private expense tracking under Apartment. Browser exports a CSV file; Android shares CSV text.
-- **AI receipt split:** scan or manually enter items, review payer and participants, and confirm
+- **AI receipt split:** take a photo, upload from the gallery, or manually enter items, review payer and participants, and confirm
   the exact equal shares. The finalized receipt retains its items in expense history.
 - **AI chore plan:** describe the work, review suggested assignments and editable checklists,
-  then explicitly confirm. Both AI features require server-side OpenAI configuration.
+  then explicitly confirm. Chore AI uses server-side OpenAI configuration.
 - **Chores:** a three-step form to choose tasks, assign roommates and set a date. Select kitchen,
   bathroom, living room, hallway, trash, floors or a custom chore. Repeat weekly, every two weeks
   or monthly, or do them once. Weekly and all roommates are selected to start.
