@@ -179,7 +179,7 @@ useEffect(() => {
             <Text style={styles.checkmark}>✓</Text>
           </View>
 
-          <Text style={styles.heading}>You're in!</Text>
+          <Text style={styles.heading}>You&apos;re in!</Text>
           <Text style={styles.subtitle}>{result.message}</Text>
 
           <Text style={styles.label}>YOUR APARTMENT</Text>

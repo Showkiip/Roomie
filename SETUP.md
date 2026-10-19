@@ -257,3 +257,9 @@ npm test
 
 For deployment and standalone APK instructions, see [README.md](README.md) and
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Merged teammate Money / Smart Receipt app
+
+The teammate implementation lives in `roomie-mobile/` and `roomie-api/`.
+See [its run guide](docs/TEAMMATE_APP.md) for the separate database, ports and
+Android emulator steps. Its data and screens are separate from this household app.

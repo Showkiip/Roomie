@@ -13,9 +13,9 @@ const upload = multer({
   limits: { fileSize: 8 * 1024 * 1024 },
 });
 
-const gemini = new GoogleGenAI({
+const gemini = process.env.GEMINI_API_KEY ? new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
-});
+}) : null;
 
 app.use(cors());
 app.use(express.json());

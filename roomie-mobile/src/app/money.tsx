@@ -1,5 +1,5 @@
 
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,9 +13,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { clearSession } from '../session';
+import { clearSession, loadSession, type RoomieSession } from '../session';
 
-const API_URL = "http://10.134.15.165:3000";
+import { API_URL } from '../../api';
 
 type Member = {
   id: string;
@@ -71,6 +71,16 @@ type SplitType = 'EQUAL' | 'CUSTOM';
 
 export default function MoneyScreen() {
   const router = useRouter();
+  const [session, setSession] = useState<RoomieSession | null>(null);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    loadSession().then((saved) => {
+      if (active) setSession(saved);
+    }).catch(() => {
+      if (active) setSession(null);
+    });
+    return () => { active = false; };
+  }, []));
   async function leaveApartment(action: 'logout' | 'switch') {
   const title = action === 'logout' ? 'Log Out' : 'Switch Apartment';
   const message =
@@ -102,16 +112,16 @@ export default function MoneyScreen() {
     memberName: string;
   }>();
 
-  const code = Array.isArray(params.code) ? params.code[0] : params.code;
-  const apartmentName = Array.isArray(params.apartmentName)
+  const code = (Array.isArray(params.code) ? params.code[0] : params.code) || session?.code;
+  const apartmentName = (Array.isArray(params.apartmentName)
     ? params.apartmentName[0]
-    : params.apartmentName;
-  const memberId = Array.isArray(params.memberId)
+    : params.apartmentName) || session?.apartmentName;
+  const memberId = (Array.isArray(params.memberId)
     ? params.memberId[0]
-    : params.memberId;
-  const memberName = Array.isArray(params.memberName)
+    : params.memberId) || session?.memberId;
+  const memberName = (Array.isArray(params.memberName)
     ? params.memberName[0]
-    : params.memberName;
+    : params.memberName) || session?.memberName;
 
   const [data, setData] = useState<MoneyData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -139,14 +149,10 @@ export default function MoneyScreen() {
     'expenses',
   );
 
-  const loadMoney = useCallback(async (showSpinner = true) => {
+  const loadMoney = useCallback(async () => {
     if (!code) {
-      setLoading(false);
-      Alert.alert('Missing apartment', 'Please return and open your apartment again.');
       return;
     }
-
-    if (showSpinner) setLoading(true);
 
     try {
       const response = await fetch(
@@ -178,6 +184,8 @@ export default function MoneyScreen() {
   }, [code, memberId, paidById]);
 
   useEffect(() => {
+    // Synchronize the screen with the API; state updates follow the async request.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadMoney();
   }, [loadMoney]);
 
@@ -258,7 +266,7 @@ export default function MoneyScreen() {
       setSplitType('EQUAL');
       setShowExpenseForm(false);
 
-      await loadMoney(false);
+      await loadMoney();
       Alert.alert('Expense added', 'Your expense was saved successfully.');
     } catch (error) {
       Alert.alert(
@@ -309,7 +317,7 @@ export default function MoneyScreen() {
       setTargetAmount('');
       setShowContributionForm(false);
 
-      await loadMoney(false);
+      await loadMoney();
       Alert.alert('Request created', 'Your contribution target is ready.');
     } catch (error) {
       Alert.alert(
@@ -359,7 +367,7 @@ export default function MoneyScreen() {
         [requestId]: '',
       }));
 
-      await loadMoney(false);
+      await loadMoney();
       Alert.alert('Contribution saved', 'Your contribution was recorded.');
     } catch (error) {
       Alert.alert(
@@ -384,6 +392,19 @@ export default function MoneyScreen() {
       0,
     ) ?? 0;
 
+  if (!code) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.center}>
+          <Text style={styles.muted}>Open your apartment from Home to view Money.</Text>
+          <Pressable onPress={() => router.replace('/')}>
+            <Text>Go to Home</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (loading && !data) {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -404,7 +425,7 @@ export default function MoneyScreen() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              loadMoney(false);
+              loadMoney();
             }}
             tintColor="#4F46E5"
           />
@@ -418,7 +439,6 @@ export default function MoneyScreen() {
    <Pressable
   style={styles.accountButton}
   onPress={() => {
-    Alert.alert('Button works', 'Opening Smart Receipt...');
     router.push('/receipt' as never);
   }}
 >
@@ -606,7 +626,7 @@ export default function MoneyScreen() {
                 ) : (
                   <>
                     <Text style={styles.helper}>
-                      Enter each roommate's share. Use 0 for anyone who owes
+                      Enter each roommate&apos;s share. Use 0 for anyone who owes
                       nothing. All amounts must add up to the total.
                     </Text>
                     {(data?.members ?? []).map((member) => (

@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { fetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
+import { API_URL } from '../../api';
 
 type ReceiptItem = {
   name: string;
@@ -94,7 +95,7 @@ async function processReceipt() {
     console.log('1. Sending receipt image...');
 
     const response = await fetch(
-      'http://10.134.15.165:3000/api/receipts/read',
+      `${API_URL}/api/receipts/read`,
       {
         method: 'POST',
         body: formData,
