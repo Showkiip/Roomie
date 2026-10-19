@@ -7,11 +7,14 @@ export function addDays(value, days) {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
-export function rotationMember(series, dueDate) {
-  const index = series.interval_months
+export function periodIndex(series, dueDate) {
+  return series.interval_months
     ? (Number(dueDate.slice(0,4))-Number(series.start_date.slice(0,4)))*12 + Number(dueDate.slice(5,7))-Number(series.start_date.slice(5,7))
     : Math.floor((Date.parse(dueDate) - Date.parse(series.start_date)) / 86400000 / series.interval_days);
-  return series.rotation_member_ids[index % series.rotation_member_ids.length];
+}
+export function rotationMember(series, dueDate) {
+  const index = periodIndex(series,dueDate) + (series.rotation_offset ?? 0);
+  return series.rotation_member_ids[((index % series.rotation_member_ids.length)+series.rotation_member_ids.length)%series.rotation_member_ids.length];
 }
 export function occurrenceDate(series,index) {
   if(!series.interval_months)return addDays(series.start_date,index*series.interval_days);
@@ -21,7 +24,7 @@ export function occurrenceDate(series,index) {
   return new Date(Date.UTC(year,month,Math.min(start.getUTCDate(),last),12)).toISOString().slice(0,10);
 }
 export function assignedMembers(series,dueDate) {
-  return series.assignment_mode==='together' ? [...series.rotation_member_ids] : [rotationMember(series,dueDate)];
+  return series.assignment_mode==='together' ? [...series.rotation_member_ids] : series.assignment_mode==='fixed' ? series.rotation_member_ids.slice(0,1) : [rotationMember(series,dueDate)];
 }
 export function recurrenceDates(series, from, to, limit = 400) {
   let index = series.interval_months

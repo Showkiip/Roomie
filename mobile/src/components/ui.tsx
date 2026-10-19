@@ -1,28 +1,28 @@
 import React from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle, type TextInputProps } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from './icon';
 import type { Member } from '../lib/api';
 
-export const colors = { ink: '#233D35', green: '#225648', muted: '#64736A', cream: '#F7F7F2', line: '#E4E7DE', lime: '#E0ECBB', peach: '#FFE4D3', lilac: '#EAE4F5', white: '#FFFFFF' };
+export const colors = { primary: '#405AE6', navy: '#17243F', ink: '#17243F', green: '#405AE6', muted: '#626D83', cream: '#F5F6FA', line: '#DFE4EE', lime: '#E4E9FF', peach: '#FFE4D3', lilac: '#EDE9FA', white: '#FFFFFF' };
 
 export const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.cream },
   fill: { flex: 1 },
   content: { padding: 22, paddingTop: 24, gap: 20, paddingBottom: 30, width: '100%', maxWidth: 600, alignSelf: 'center' },
-  brand: { fontSize: 36, fontWeight: '800', color: colors.ink, letterSpacing: -1.2 },
+  brand: { fontSize: 30, fontWeight: '800', color: colors.ink, letterSpacing: -1.2 },
   title: { fontSize: 23, fontWeight: '700', color: colors.ink, letterSpacing: -0.5 },
-  subtitle: { fontSize: 16, color: '#4C6054', lineHeight: 24 },
-  body: { fontSize: 16, lineHeight: 25, color: '#405347' },
-  label: { fontSize: 14, fontWeight: '600', color: '#405347' },
-  muted: { color: '#76736A', fontSize: 13, lineHeight: 20 },
-  card: { backgroundColor: 'white', borderRadius: 22, padding: 20, gap: 14, borderWidth: 1, borderColor: colors.line },
-  input: { borderWidth: 1, borderColor: '#C6D1C4', borderRadius: 12, padding: 14, fontSize: 16, color: '#214C36', backgroundColor: '#FAFCF9' },
-  button: { backgroundColor: colors.green, padding: 16, borderRadius: 16, alignItems: 'center', minHeight: 52, justifyContent: 'center' },
+  subtitle: { fontSize: 16, color: '#626D83', lineHeight: 24 },
+  body: { fontSize: 16, lineHeight: 25, color: '#34415C' },
+  label: { fontSize: 14, fontWeight: '600', color: '#34415C' },
+  muted: { color: '#697489', fontSize: 13, lineHeight: 20 },
+  card: { backgroundColor: 'white', borderRadius: 17, padding: 18, gap: 14, borderWidth: 1, borderColor: colors.line },
+  input: { borderWidth: 1, borderColor: '#CDD5E4', borderRadius: 12, padding: 14, fontSize: 16, color: '#405AE6', backgroundColor: '#FFFFFF' },
+  button: { backgroundColor: colors.green, padding: 16, borderRadius: 13, alignItems: 'center', minHeight: 52, justifyContent: 'center' },
   secondary: { backgroundColor: colors.lime },
   disabled: { opacity: 0.6 },
   buttonText: { color: 'white', fontWeight: '700', fontSize: 15 },
-  secondaryText: { color: '#214C36' },
+  secondaryText: { color: '#405AE6' },
   error: { backgroundColor: '#FFF0ED', borderRadius: 10, padding: 12, color: '#9E3329', lineHeight: 22 },
   notice: { backgroundColor: colors.lime, borderRadius: 12, padding: 12, color: colors.ink, lineHeight: 22 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -30,8 +30,8 @@ export const styles = StyleSheet.create({
   section: { fontSize: 18, fontWeight: '700', color: colors.ink, letterSpacing: -0.3 },
   rule: { height: 1, backgroundColor: colors.line },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, backgroundColor: '#F0F2EA', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
-  selectedChip: { backgroundColor: colors.lime, borderColor: '#B8CD8F' },
+  chip: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: '#F0F3F9', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
+  selectedChip: { backgroundColor: colors.lime, borderColor: '#9EADF5' },
   chipText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
   number: { fontSize: 36, fontWeight: '800', color: colors.ink, letterSpacing: -1.2 },
 });
@@ -46,7 +46,7 @@ export function Screen({ children, tabs = false, refreshing = false, onRefresh, 
   return <SafeAreaView style={styles.safe} edges={tabs ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}>
     <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[styles.content, contentStyle]} keyboardShouldPersistTaps="handled"
-        refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#214C36" /> : undefined}>
+        refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#405AE6" /> : undefined}>
         {children}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -63,13 +63,13 @@ export function Button({ title, onPress, loading = false, secondary = false, dis
   return <Pressable accessibilityRole="button" accessibilityLabel={title}
     disabled={loading || disabled} style={[styles.button, secondary && styles.secondary, (loading || disabled) && styles.disabled]}
     onPress={onPress}>
-    {loading ? <ActivityIndicator color={secondary ? '#214C36' : 'white'} /> :
+    {loading ? <ActivityIndicator color={secondary ? '#405AE6' : 'white'} /> :
       <Text style={[styles.buttonText, secondary && styles.secondaryText]}>{title}</Text>}
   </Pressable>;
 }
 
 export function LoadingScreen() {
-  return <Screen><View style={styles.card}><ActivityIndicator color="#214C36" /><Text style={styles.body}>Opening your apartment…</Text></View></Screen>;
+  return <Screen><View style={styles.card}><ActivityIndicator color="#405AE6" /><Text style={styles.body}>Opening your apartment…</Text></View></Screen>;
 }
 
 export function Avatar({ name, id = name, size = 38 }: { name: string; id?: string; size?: number }) {
@@ -98,7 +98,7 @@ export function IconButton({ icon, label, onPress, disabled = false }: { icon: R
 
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
   return <View style={{ gap: 7 }}><Text style={styles.label}>{label}</Text>
-    <TextInput placeholderTextColor="#7A867E" accessibilityLabel={label} style={styles.input} {...props} />
+    <TextInput placeholderTextColor="#7E879A" accessibilityLabel={label} style={styles.input} {...props} />
   </View>;
 }
 
@@ -116,12 +116,13 @@ export function MemberPicker({ members, selected, onSelect, disabled = false, mu
 }
 
 export function Sheet({ title, children, onClose, busy = false }: { title: string; children: React.ReactNode; onClose: () => void; busy?: boolean }) {
+  const insets = useSafeAreaInsets();
   return <Modal transparent animationType="slide" visible onRequestClose={() => { if (!busy) onClose(); }}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: '#172D2680', justifyContent: 'flex-end' }}>
       <View style={{ backgroundColor: colors.cream, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '92%', width: '100%', maxWidth: 600, alignSelf: 'center', paddingTop: 12 }}>
-        <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: '#CDD3C8', alignSelf: 'center', marginBottom: 12 }} />
+        <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: '#CDD5E4', alignSelf: 'center', marginBottom: 12 }} />
         <View style={[styles.row, { paddingHorizontal: 22, paddingBottom: 14 }]}><Text style={[styles.title, styles.fill]}>{title}</Text><IconButton icon="close" label="Close form" disabled={busy} onPress={onClose} /></View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22, paddingTop: 0, paddingBottom: 36, gap: 18 }}>{children}</ScrollView>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22, paddingTop: 0, paddingBottom: Math.max(36, insets.bottom + 24), gap: 18 }}>{children}</ScrollView>
       </View>
     </KeyboardAvoidingView>
   </Modal>;
@@ -136,7 +137,7 @@ export function Empty({ icon, title, body }: { icon: React.ComponentProps<typeof
 
 export function Progress({ value, total, label }: { value: number; total: number; label: string }) {
   return <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: total, now: Math.min(value, total) }}
-    style={{ height: 8, backgroundColor: '#E8ECDF', borderRadius: 4, overflow: 'hidden' }}>
+    style={{ height: 8, backgroundColor: '#E4E9F4', borderRadius: 4, overflow: 'hidden' }}>
     <View style={{ height: 8, width: `${Math.min(100, total ? value / total * 100 : 0)}%`, backgroundColor: colors.green, borderRadius: 4 }} />
   </View>;
 }

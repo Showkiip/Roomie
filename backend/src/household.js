@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { balanceTransfers, equalShares, MAX_MINOR } from './money.js';
 import { readReceipt } from './receipt-reader.js';
-import { addDays, recurrenceDates, assignedMembers } from './recurrence.js';
+import { registerChores } from './chores.js';
+import { registerMoneyReports } from './money-reports.js';
 
-export function registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader = readReceipt, today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date()) }) {
+export function registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader = readReceipt, chorePlanner, today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Prague' }).format(new Date()) }) {
   const fail = (status, message) => { throw new HttpError(status, message); };
   const uuid = value => {
     if (typeof value !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value)) fail(400, 'Invalid record.');
@@ -46,143 +47,9 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     });
     res.status(result.status).json(result.body);
   }
-  const choreFrom = row => ({ id: row.id, title: row.title, assignedTo: row.assigned_to, dueDate: row.due_date, completed: row.completed, createdBy: row.created_by, createdAt: row.created_at, assignedMemberIds: row.assigned_member_ids, assignmentChangedBy: row.assignment_changed_by, assignmentChangedAt: row.assignment_changed_at, assignmentReason: row.assignment_reason,
-    repeat: row.series_id ? { id: row.series_id, intervalDays: row.interval_days, intervalMonths: row.interval_months, assignmentMode: row.assignment_mode, rotationMemberIds: row.rotation_member_ids, active: row.series_active } : null });
-  const choreSelect = `SELECT c.*, to_char(c.due_date,'YYYY-MM-DD') AS due_date, s.interval_days, s.interval_months, s.assignment_mode, s.rotation_member_ids, s.active AS series_active
-    FROM chores c LEFT JOIN chore_series s ON s.id=c.series_id`;
-  async function generateChores(client, apartmentId) {
-    const { rows: series } = await client.query(`SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date,to_char(generated_through,'YYYY-MM-DD') AS generated_through
-      FROM chore_series WHERE apartment_id=$1 AND active ORDER BY id FOR UPDATE`, [apartmentId]);
-    for (const s of series) {
-      const dates = recurrenceDates(s, addDays(s.generated_through, 1), today());
-      for (const due of dates) await client.query(`INSERT INTO chores (id,apartment_id,title,assigned_to,due_date,created_by,series_id,assigned_member_ids)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (series_id,due_date) WHERE series_id IS NOT NULL DO NOTHING`, [randomUUID(), apartmentId, s.title, assignedMembers(s, due)[0], due, s.created_by, s.id, assignedMembers(s,due)]);
-      if (dates.length) await client.query('UPDATE chore_series SET generated_through=$1 WHERE id=$2', [dates.at(-1), s.id]);
-    }
-  }
-  app.get('/chores', authenticate, async (req, res) => {
-    const { rows } = await transaction(pool, async client => {
-      await generateChores(client, req.session.apartment.id);
-      return client.query(`${choreSelect} WHERE c.apartment_id=$1 ORDER BY c.completed,c.due_date NULLS LAST,c.created_at DESC`, [req.session.apartment.id]);
-    });
-    res.json({ chores: rows.map(choreFrom) });
-  });
-  async function createChores(client,req,titles,batch=false) {
-    const apartmentId=req.session.apartment.id;
-    const due=date(req.body.dueDate);
-    const intervalDays=req.body.intervalDays ?? 0;
-    const intervalMonths=req.body.intervalMonths ?? 0;
-    const mode=req.body.assignmentMode ?? 'rotate';
-    if(![0,1,7,14].includes(intervalDays) || ![0,1].includes(intervalMonths) || (intervalMonths && intervalDays) || !['rotate','together'].includes(mode))fail(400,'Choose weekly, every two weeks, monthly or once, with rotating or shared work.');
-    const repeating=!!(intervalDays || intervalMonths);
-    let selected=[];
-    if(req.body.rotationMemberIds!==undefined && (repeating || batch))selected=await participants(client,apartmentId,req.body.rotationMemberIds);
-    else if(req.body.assignedMemberIds!==undefined){
-      if(!Array.isArray(req.body.assignedMemberIds))fail(400,'Choose valid roommates.');
-      if(req.body.assignedMemberIds.length)selected=await participants(client,apartmentId,req.body.assignedMemberIds);
-    }
-    else if(req.body.assignedTo!=null)selected=[await member(client,apartmentId,req.body.assignedTo)];
-    if(batch && !selected.length)fail(400,'Choose at least one roommate.');
-    if(repeating && (!due || due<addDays(today(),-365) || due>addDays(today(),365) || !selected.length))fail(400,'Repeating chores need a first date within one year and at least one roommate.');
-    const ids=[];
-    for(let i=0;i<titles.length;i++){
-      const title=titles[i];const offset=mode==='rotate' && selected.length ? i%selected.length : 0;
-      const rotation=[...selected.slice(offset),...selected.slice(0,offset)];
-      const assignees=(mode==='together' || (!repeating && !batch)) ? rotation : rotation.slice(0,1);
-      let seriesId=null;
-      if(repeating){
-        seriesId=randomUUID();
-        await client.query(`INSERT INTO chore_series (id,apartment_id,title,start_date,interval_days,rotation_member_ids,generated_through,created_by,interval_months,assignment_mode)
-          VALUES ($1,$2,$3,$4,$5,$6,$4,$7,$8,$9)`,[seriesId,apartmentId,title,due,intervalDays,rotation,req.session.member.id,intervalMonths,mode]);
-      }
-      const id=randomUUID();ids.push(id);
-      await client.query('INSERT INTO chores (id,apartment_id,title,assigned_to,due_date,created_by,series_id,assigned_member_ids) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',[id,apartmentId,title,assignees[0]??null,due,req.session.member.id,seriesId,assignees]);
-    }
-    await generateChores(client,apartmentId);
-    const {rows}=await client.query(`${choreSelect} WHERE c.id=ANY($1::uuid[])`,[ids]);
-    const chores=ids.map(id=>choreFrom(rows.find(row=>row.id===id)));
-    return batch ? {chores} : {chore:chores[0]};
-  }
-  app.post('/chores',authenticate,async(req,res)=>{
-    const title=textField(req.body,'title','Chore name',120);
-    const work=client=>createChores(client,req,[title]);
-    if(req.body.requestId!==undefined)return financial(req,res,work);
-    res.status(201).json(await transaction(pool,work));
-  });
-  app.post('/chores/batch',authenticate,async(req,res)=>{
-    if(!Array.isArray(req.body?.titles) || !req.body.titles.length || req.body.titles.length>20)fail(400,'Choose between 1 and 20 chores.');
-    const titles=req.body.titles.map(title=>textField({title},'title','Chore name',120));
-    if(new Set(titles.map(title=>title.toLowerCase())).size!==titles.length)fail(400,'Select each chore only once.');
-    return financial(req,res,client=>createChores(client,req,titles,true));
-  });
-  app.patch('/chores/:id/assignment',authenticate,async(req,res)=>{
-    const result=await transaction(pool,async client=>{
-      const {rows:[chore]}=await client.query('SELECT * FROM chores WHERE id=$1 AND apartment_id=$2 FOR UPDATE',[uuid(req.params.id),req.session.apartment.id]);
-      if(!chore)fail(404,'This chore is no longer available.');
-      if(chore.completed)fail(409,'Reopen this chore before switching its roommates.');
-      const selected=await participants(client,req.session.apartment.id,req.body?.assignedMemberIds);
-      const same=(a,b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
-      if(!Array.isArray(req.body?.expectedAssignedMemberIds) || req.body.expectedAssignedMemberIds.length>100 || new Set(req.body.expectedAssignedMemberIds).size!==req.body.expectedAssignedMemberIds.length)fail(400,'Refresh this chore before switching its roommates.');
-      for(const id of req.body.expectedAssignedMemberIds)uuid(id);
-      if(!same(chore.assigned_member_ids,selected)){
-        if(!same(chore.assigned_member_ids,req.body.expectedAssignedMemberIds))fail(409,'Another roommate already switched this turn. Refresh the chore and try again.');
-        const reason=typeof req.body.reason==='string' ? req.body.reason.trim() : 'Roommate unavailable';
-        if(!reason || reason.length>160)fail(400,'Add a short reason of up to 160 characters.');
-        await client.query('INSERT INTO chore_assignment_changes (id,chore_id,from_member_ids,to_member_ids,changed_by,reason) VALUES ($1,$2,$3,$4,$5,$6)',[randomUUID(),chore.id,chore.assigned_member_ids,selected,req.session.member.id,reason]);
-        await client.query('UPDATE chores SET assigned_to=$1,assigned_member_ids=$2,assignment_changed_by=$3,assignment_changed_at=now(),assignment_reason=$4 WHERE id=$5',[selected[0],selected,req.session.member.id,reason,chore.id]);
-      }
-      const {rows:[updated]}=await client.query(`${choreSelect} WHERE c.id=$1`,[chore.id]);
-      return {chore:choreFrom(updated)};
-    });
-    res.json(result);
-  });
-  app.patch('/chores/:id', authenticate, async (req, res) => {
-    if (typeof req.body?.completed !== 'boolean') fail(400, 'Completed must be true or false.');
-    const result = await transaction(pool, async client => {
-      const updated = await client.query('UPDATE chores SET completed=$1 WHERE id=$2 AND apartment_id=$3', [req.body.completed, uuid(req.params.id), req.session.apartment.id]);
-      if (!updated.rowCount) fail(404, 'This chore is no longer available.');
-      return client.query(`${choreSelect} WHERE c.id=$1`, [req.params.id]);
-    });
-    res.json({ chore: choreFrom(result.rows[0]) });
-  });
-  app.delete('/chores/:id', authenticate, async (req, res) => {
-    const result = await pool.query('DELETE FROM chores WHERE id = $1 AND apartment_id = $2', [uuid(req.params.id), req.session.apartment.id]);
-    if (!result.rowCount) fail(404, 'This chore is no longer available.');
-    res.status(204).end();
-  });
-  app.post('/chore-series/:id/stop', authenticate, async (req, res) => {
-    const result = await transaction(pool, async client => {
-      const { rows: [series] } = await client.query('SELECT * FROM chore_series WHERE id=$1 AND apartment_id=$2 FOR UPDATE', [uuid(req.params.id), req.session.apartment.id]);
-      if (!series) fail(404, 'This repeating chore is no longer available.');
-      if (series.created_by !== req.session.member.id) fail(403, 'The roommate who created this chore can stop its repeat.');
-      await client.query('UPDATE chore_series SET active=false WHERE id=$1', [series.id]);
-      await client.query('DELETE FROM chores WHERE series_id=$1 AND due_date > $2 AND NOT completed', [series.id, today()]);
-      return { saved: true };
-    });
-    res.json(result);
-  });
-  app.get('/reminders', authenticate, async (req, res) => {
-    const result = await transaction(pool, async client => {
-      await generateChores(client, req.session.apartment.id);
-      const end = addDays(today(), 30);
-      const { rows: chores } = await client.query(`SELECT id,series_id,title,to_char(due_date,'YYYY-MM-DD') AS due_date FROM chores
-        WHERE apartment_id=$1 AND $2=ANY(assigned_member_ids) AND NOT completed AND due_date BETWEEN $3 AND $4`, [req.session.apartment.id,req.session.member.id,today(),end]);
-      const reminders = new Map(chores.map(c => {
-        const key = c.series_id ? `${c.series_id}:${c.due_date}` : c.id;
-        return [key, { key, title: c.title, dueDate: c.due_date }];
-      }));
-      const { rows: series } = await client.query(`SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date,to_char(generated_through,'YYYY-MM-DD') AS generated_through FROM chore_series WHERE apartment_id=$1 AND active`, [req.session.apartment.id]);
-      for (const s of series) for (const due of recurrenceDates(s, addDays(s.generated_through,1),end,31)) {
-        if (due >= today() && assignedMembers(s,due).includes(req.session.member.id)) {
-          const key = `${s.id}:${due}`; reminders.set(key,{ key,title:s.title,dueDate:due });
-        }
-      }
-      const { rows: receipts } = await client.query(`SELECT r.id,r.description,r.created_at AS "createdAt" FROM receipts r WHERE r.apartment_id=$1 AND r.expense_id IS NULL
-        AND EXISTS (SELECT 1 FROM receipt_items i WHERE i.receipt_id=r.id AND NOT EXISTS (SELECT 1 FROM receipt_claims c WHERE c.item_id=i.id AND c.member_id=$2))`, [req.session.apartment.id,req.session.member.id]);
-      return { chores:[...reminders.values()].sort((a,b) => a.dueDate.localeCompare(b.dueDate)), receipts };
-    });
-    res.json(result);
-  });
+  registerChores(app, pool, { authenticate, fail, uuid, date, participants, member, financial, textField, transaction, today, rateLimiter, chorePlanner });
+
+  registerMoneyReports(app,pool,{authenticate,HttpError,today});
 
   async function balances(client, apartmentId) {
     const { rows } = await client.query(`
@@ -208,7 +75,9 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
       const people = await balances(client, apartmentId);
       const expenses = await client.query(`SELECT e.id,e.description,e.total_minor AS "totalMinor",e.paid_by AS "paidBy",e.created_by AS "createdBy",e.created_at AS "createdAt",e.voided_at AS "voidedAt",e.voided_by AS "voidedBy",e.correction_reason AS "correctionReason",
-        (SELECT json_agg(json_build_object('memberId',s.member_id,'amountMinor',s.amount_minor)) FROM expense_shares s WHERE s.expense_id=e.id) AS shares
+        (SELECT json_agg(json_build_object('memberId',s.member_id,'amountMinor',s.amount_minor)) FROM expense_shares s WHERE s.expense_id=e.id) AS shares,
+        COALESCE((SELECT json_agg(json_build_object('name',i.name,'amountMinor',i.amount_minor) ORDER BY i.position)
+          FROM receipts r JOIN receipt_items i ON i.receipt_id=r.id WHERE r.expense_id=e.id),'[]') AS "receiptItems"
         FROM expenses e WHERE apartment_id=$1 ORDER BY created_at DESC LIMIT 100`, [apartmentId]);
       const funds = await client.query(`SELECT c.id,c.title,c.target_minor AS "targetMinor", c.created_by AS "createdBy",
         COALESCE((SELECT sum(amount_minor) FROM contribution_entries WHERE contribution_id=c.id AND voided_at IS NULL),0)::bigint AS contributed,
@@ -280,6 +149,22 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
   }
   const scanningEnabled = () => receiptReader !== readReceipt || !!process.env.OPENAI_API_KEY;
   app.get('/receipts/capabilities', authenticate, (_req, res) => res.json({ scanningEnabled: scanningEnabled() }));
+  // Save the reviewed receipt, exact equal shares and expense as one retry-safe
+  // transaction. Scanning itself never creates a financial entry.
+  app.post('/receipts/quick-split', authenticate, async (req,res) => financial(req,res,async client => {
+    const description=textField(req.body,'description','Receipt name',120);
+    const paidBy=await member(client,req.session.apartment.id,req.body.paidBy);
+    const ids=await participants(client,req.session.apartment.id,req.body.memberIds);
+    const items=receiptItems(req.body.items);
+    const total=items.reduce((sum,item)=>sum+item.amountMinor,0);
+    if(req.body.printedTotalMinor != null && amount(req.body.printedTotalMinor)!==total)fail(400,'The items do not match the receipt total. Review the prices before saving.');
+    const shares=equalShares(total,ids);
+    const expenseId=await addExpense(client,req,description,total,paidBy,shares);
+    const receiptId=randomUUID();
+    await client.query('INSERT INTO receipts (id,apartment_id,description,paid_by,created_by,expense_id) VALUES ($1,$2,$3,$4,$5,$6)',[receiptId,req.session.apartment.id,description,paidBy,req.session.member.id,expenseId]);
+    for(let index=0;index<items.length;index++)await client.query('INSERT INTO receipt_items (id,receipt_id,name,amount_minor,position) VALUES ($1,$2,$3,$4,$5)',[randomUUID(),receiptId,items[index].name,items[index].amountMinor,index]);
+    return {expenseId,receiptId,totalMinor:total,shares};
+  }));
   app.post('/receipts/scan', authenticate, rateLimiter(10, 10 * 60 * 1000), async (req, res) => {
     if (!scanningEnabled()) fail(503, 'Receipt scanning is not connected yet. You can enter items manually.');
     const image = req.body?.image;

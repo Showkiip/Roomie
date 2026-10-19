@@ -21,11 +21,11 @@ export default function Welcome() {
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       <View style={{ gap: 14, marginTop: 12 }}>
         <Text style={styles.eyebrow}>Shared home. Simpler life.</Text>
-        <Text style={{ color: colors.ink, fontSize: 44, lineHeight: 49, fontWeight: '800', letterSpacing: -1.8 }}>Less chasing.{'\n'}More living.</Text>
-        <Text style={styles.subtitle}>Money, chores, and the shopping list. Finally, everyone on the same page.</Text>
+        <Text style={{ color: colors.ink, fontSize: 44, lineHeight: 49, fontWeight: '800', letterSpacing: -1.8 }}>Your home.{'\n'}Your team.</Text>
+        <Text style={styles.subtitle}>A clear chore plan for everyone you live with. Share the work, know your turn, and feel at home.</Text>
       </View>
       <HomeIllustration />
-      <View style={[styles.row, { justifyContent: 'space-between', paddingHorizontal: 7 }]}>{([['money', 'Fair shares'], ['chores', 'Teamwork'], ['shopping', 'One list']] as const).map(([icon, label]) => <View key={icon} style={{ alignItems: 'center', gap: 8 }}><Icon name={icon} size={22} /><Text style={[styles.label, { fontSize: 12 }]}>{label}</Text></View>)}</View>
+      <View style={[styles.row, { justifyContent: 'space-between', paddingHorizontal: 7 }]}>{([['chores', 'Clear chores'], ['people', 'Shared turns'], ['bell', 'Gentle reminders']] as const).map(([icon, label]) => <View key={icon} style={{ alignItems: 'center', gap: 8 }}><Icon name={icon} size={22} /><Text style={[styles.label, { fontSize: 12 }]}>{label}</Text></View>)}</View>
       <View style={{ gap: 10 }}><Button title="Create an apartment" onPress={() => router.push('/create')} /><Button title="Join my roommates" secondary onPress={() => router.push('/join')} /></View>
       <Button title="Recover my existing profile" secondary onPress={() => router.push('/recover')} />
       <Text style={[styles.muted, { textAlign: 'center' }]}>Just your name and an apartment code.{'\n'}No email. No password.</Text>

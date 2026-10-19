@@ -12,6 +12,11 @@ export type ShoppingItem = {
   apartmentId: string;
   name: string;
   purchased: boolean;
+  listId: string;
+  quantity: string;
+  notes: string;
+  version: number;
+  sortOrder: number;
   createdBy: string;
   createdAt: string;
 };

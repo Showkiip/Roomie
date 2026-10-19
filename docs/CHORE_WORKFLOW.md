@@ -1,0 +1,136 @@
+# Fair apartment chores
+
+Roomie keeps the household plan in a table, while each repeating turn has its own
+completion status, comments and history. New plans default to **Rotate fairly**,
+weekly, with all currently loaded roommates selected. Automatic assignment needs
+no AI key.
+
+## Create a plan once
+
+1. Open Chores or Home > **Add chores**. Choose kitchen, bathroom, trash, floors,
+   living room, hallway, or your own task.
+2. Select participating roommates. Choose **Rotate fairly** so each repeat passes
+   the job to the next roommate, or **Keep same person** for fixed responsibility.
+3. Review the **First → next turn** preview. Initial assignments are automatically
+   balanced using estimated effort load, including existing responsibilities.
+4. Optionally open **Customize order & effort**. Choose **Use my order** to start
+   chores with the first, second, etc. roommate in the displayed list. Use up/down
+   controls to reorder participants. Automatic balancing also follows this cycle,
+   but chooses the starting person from current estimated loads.
+5. Give each chore 1–10 effort points if desired. Every chore starts at 1; heavier
+   jobs can have more points. Previewed loads update when participants, order,
+   mode or points change.
+6. Choose once, daily, weekly, fortnightly or monthly, a first due date, and an
+   optional checklist. Review and save the entire plan.
+
+For example, with Alex, Sam and Lee, kitchen can go Alex → Sam → Lee → Alex.
+Bathroom can start with Sam, then Lee, then Alex. Each chore reaches every
+selected roommate once per full cycle. Monthly dates preserve the original day:
+31 January → 28/29 February → 31 March.
+
+Rotation follows scheduled dates, not completion order. Finishing late, reopening,
+refreshing the app or skipping a deleted turn does not reshuffle other turns.
+A one-time task has no subsequent turn. New members are included in new plans;
+creators explicitly update participants in an existing plan.
+
+## How automatic balancing and points work
+
+Initial assignments go to the selected roommate with the lowest estimated effort
+load, then fewer responsibilities, then selection order. Each active series counts
+once, regardless of how many overdue turns have been generated. Its effort points
+are divided among its participating roommates for this estimate. Open, nondeleted
+one-time chores use regular owners. New tasks add their points to the proposed
+first owner. Temporary cover does not rewrite the regular estimate.
+
+This is a starting-load heuristic, not measured time, a frequency-normalized weekly
+score, or a guarantee of identical effort every week. A full rotation shares each
+job across its participants. Different participant subsets, frequencies, points
+and temporary covers can still produce unequal work in a particular period.
+
+**Everyone’s contribution** shows completed turns and effort points during the
+last 30 calendar days. Credit is shared between that turn’s actual assignees,
+including substitutes; an unassigned turn credits its recorded completer. Reopening
+or deleting removes its current credit. Completed history retains its recorded
+points when the regular plan changes. Legacy completions without a recorded time
+are not invented in the scorecard.
+
+If the workload changes after preview, saving returns a conflict and adds nothing.
+Tap **Refresh assignments**, review the latest plan, then save. Interrupted plan
+saves can be confirmed safely without creating duplicates. Closing an unsaved form
+keeps its draft; **Discard this draft** clears it.
+
+## Read the table
+
+**Household** shows one row per recurring chore or one-time task, including done
+work. Columns show the job/schedule/points, who is doing this turn, and status plus
+the next scheduled regular roommate/date. Temporary cover is labeled with the
+original roommate and reason. On narrow screens, swipe sideways if needed.
+
+When multiple turns remain unfinished, the earliest is shown with their count.
+Finishing it reveals the next unfinished turn. **My chores**, **Done**, and
+**View every turn & unfinished history** provide personal and historical views.
+The next-turn preview follows the saved regular schedule; temporary cover already
+arranged on another occurrence is visible by opening that actual occurrence.
+
+## Change participants, order or assignment rule
+
+The creator opens a chore > **Edit regular plan**. Fixed, rotating and together
+plans can be changed. Choose the rule, participating roommates, order, title,
+checklist and effort points. **Include all roommates** helps add newly joined people.
+
+For rotation, the first displayed roommate owns the selected turn; the editor
+starts the order from that turn’s regular owner so a title-only edit does not reset
+its cycle. The server reanchors future rotation even when the participant count
+changes. Changes apply to unfinished turns from the selected date onward and
+future turns. Completed history and existing temporary covers stay intact.
+The due schedule stays unchanged; stop repeating and add a new plan to change it.
+Version checks reject stale edits instead of overwriting another saved change.
+
+## Cover a sick or absent roommate
+
+The creator opens an unfinished turn > **Cover this turn · sick or away**.
+Untick the unavailable roommate, select substitutes and give a short reason.
+Sick/away shortcuts are provided. Everyone sees the actual assignment and reason.
+Only that occurrence changes. The next turn keeps its place in the saved cycle;
+a cover does not make the regular next person lose their turn. **Return to regular
+roommate** ends cover early for the chosen occurrence.
+
+## Complete, discuss and recover
+
+Assigned roommates and the creator can mark done or reopen. Completion notes are
+optional. Any roommate in the same apartment can comment, including after completion,
+or remind another assignee about unfinished work. For example, “The kitchen sink
+still needs a wipe.” Completion author/time and activity remain visible.
+
+Only creators edit, delete, restore or stop repeating. Deleted turns move to
+**Recently deleted**, retaining comments and completion history. Other turns keep
+running. Stopping repeats also hides already-generated future unfinished turns;
+restoring a deleted turn does not restart the schedule.
+
+Apartment > **Manage my recovery key** preserves the same profile and creator
+permissions across devices. Joining again with an apartment invitation creates a
+new identity and does not transfer ownership.
+
+## Reminders and sync
+
+Manual nudges appear in activity and the assignees’ Home, at most once per chore
+per 24 hours. Automatic reminders are opt-in under Home’s bell: pre-turn alerts and
+three scheduled daily follow-ups, extended on later foreground syncs. Alerts use
+the actual assignment and saved future cycle.
+
+Native notifications are local, not server push. Opening the app is needed to learn
+new roommate updates or cancel stale scheduled alerts. Active screens refresh on
+focus, pull-to-refresh and every 10 seconds. No background server-push service is
+configured. Browser notifications are in-app only.
+
+## Upgrade and checks
+
+Run `npm run migrate` in backend with PostgreSQL running. Migrations 008 and 009
+preserve existing plans, add original-owner snapshots, fixed mode, rotation offsets
+and effort points. Previously saved fixed plans stay fixed; the creator can convert
+them to rotation. No new native dependency is required.
+
+Integration checks cover full cycles, custom order, changed roster sizes, fixed-to-
+rotating conversion, points, covers, completion, apartment isolation, creator controls,
+concurrent saves and recovery. Mobile checks cover table grouping, cover detection,
+editing later turns and notification planning. Run lint and TypeScript before merging.

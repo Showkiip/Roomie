@@ -12,10 +12,11 @@ function sameShape(value: unknown, example: unknown): boolean {
   }
   return typeof value === typeof example;
 }
-export function useDraft<T extends object>(name: string, initial: T) {
+export function useDraft<T extends object>(name: string, initial: T, validationExample: T = initial) {
   const { session } = useSession();
   const key = `roomie.draft.${session?.member.id ?? 'welcome'}.${name}`;
   const defaults = useRef(initial);
+  const shape = useRef(validationExample);
   const current = useRef(initial);
   const [value, setState] = useState(initial);
   const [ready, setReady] = useState(false);
@@ -28,7 +29,7 @@ export function useDraft<T extends object>(name: string, initial: T) {
       if (!alive.current) return;
       if (saved && typeof saved==='object' && !Array.isArray(saved)) {
         const merged=Object.fromEntries(Object.entries(defaults.current).map(([field,fallback])=>[field,field in saved ? (saved as Record<string,unknown>)[field] : fallback])) as T;
-        if(sameShape(merged,defaults.current)){current.current=merged;setState(merged);setRestored(true);}
+        if(sameShape(merged,shape.current)){current.current=merged;setState(merged);setRestored(true);}
       }
     }).catch(() => { if (alive.current) setError('Your draft could not be restored on this device.'); }).finally(() => { if (alive.current) setReady(true); });
     return () => { alive.current = false; };

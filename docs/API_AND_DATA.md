@@ -40,37 +40,110 @@ Create/join are transactional and allow 10 requests/IP/10 minutes; the prototype
 
 ## Shopping
 
-- `GET /shopping` → `{ items }`, pending first, newest first within each group.
-- `POST /shopping { name }` → 201 `{ item }` (1–120 trimmed characters).
-- `PATCH /shopping/:id { purchased: boolean }` → `{ item }`.
-- `DELETE /shopping/:id` → 204.
+- `GET /shopping` → `{ items, lists, suggestions }`, apartment-scoped. Items are
+  pending first then stored custom order. Lists put the default Household list first.
+- `POST /shopping { name, listId?, quantity?, notes?, requestId? }` → 201 `{ item }`.
+  Name 1–120, quantity up to 40, notes up to 500 characters. Missing list uses the
+  default. A request ID enables transactional replay protection (the mobile form uses it).
+- `PATCH /shopping/:id { purchased, expectedVersion? }` → `{ item }`. Explicit
+  state is repeatable; changed states increment the version and purchase count.
+- `PATCH /shopping/:id/details { name, listId?, quantity?, notes?, expectedVersion }`
+  → `{ item }`. Any apartment roommate can edit/move an item; stale edits return 409.
+- `POST /shopping/:id/move { direction: 'up'|'down', expectedVersion }` → `{ saved }`.
+  Moves within the same list/completion group, serializes order and rejects stale retries.
+- `DELETE /shopping/:id { expectedVersion? }` → 204; any apartment member.
+- `POST /shopping-lists { requestId, name, tag? }` → 201 `{ list }`, deduplicated.
+  Name 1–80, tag up to 30; names are unique case-insensitively in an apartment.
+- `PATCH /shopping-lists/:id { name, tag?, expectedVersion }` → `{ list }`, creator only.
+- `DELETE /shopping-lists/:id { expectedVersion }` → 204, creator only. The default
+  cannot be deleted; nonempty lists require moving/removing their items first (409).
 
-Item fields: `id, apartmentId, name, purchased, createdBy, createdAt`. Either roommate can edit or
-remove. Explicit completion states are retryable without toggling unexpectedly. Adds are not
-idempotent: refresh after an uncertain result before adding again. Offline writes are not queued.
+Item fields: `id, apartmentId, name, purchased, createdBy, createdAt, listId,
+quantity, notes, version, sortOrder`. List fields: `id, name, tag, isDefault,
+createdBy, version`. List references from another apartment return 404. Frequent
+item suggestions use recorded purchase counts. Migration 010 backfills existing
+items into the Household list. Default lists for new apartments initialize lazily.
+No offline writes are automatically queued; uncertain creates are explicitly retried.
 
 ## Chores
 
-- `GET /chores` → `{ chores }`, incomplete first, due date then creation order.
-- `POST /chores { title, assignedTo?, assignedMemberIds?, dueDate?, intervalDays?, intervalMonths?, assignmentMode?, rotationMemberIds?, requestId? }` → 201 `{ chore }`.
+- `GET /chores` → `{ chores, activity }`, active chores incomplete first, due date then creation order;
+  `activity` contains the latest 12 updates. `GET /chores?deleted=true` returns only the caller's deleted chores.
+- `POST /chores { title, description?, assignedTo?, assignedMemberIds?, dueDate?, intervalDays?, intervalMonths?, assignmentMode?, rotationMemberIds?, requestId? }` → 201 `{ chore }`.
   Title 1–120 characters, assignee an apartment member or null, due date a valid YYYY-MM-DD or null.
-- `POST /chores/batch { requestId, titles, rotationMemberIds, assignmentMode?, dueDate?, intervalDays?, intervalMonths? }`
+- `POST /chores/distribution-preview { titles, memberIds }` → `{ assignments, loads, version }`.
+  No writes. `assignments` contains `{ title, memberId, nextMemberId, memberOrder, points }`;
+  `loads` contains `{ memberId, count, added, points }`. Optional inputs are
+  `assignmentMode: fixed|rotate`, `balanceAssignments` (default true), and `chorePoints`
+  (one integer 1–10 per title). Custom mode assigns by selected order; automatic mode
+  picks the lowest estimated point load, then count, then selection order.
+  Counts each active series once per participating member and each open one-off once.
+  For estimated effort, a series' points are shared among its participants. Temporary
+  cover and the number of materialized turns do not inflate regular loads.
+- `POST /chores/batch { requestId, titles, description?, rotationMemberIds, assignmentMode?, autoAssign?, balanceAssignments?, chorePoints?, distributionVersion?, dueDate?, intervalDays?, intervalMonths? }`
   → 201 `{ chores }`. Creates 1–20 unique trimmed titles atomically. Requires at least one selected
   apartment member. Retrying the same request returns the original whole plan without duplicates.
+  Modes: `fixed`, `rotate` (legacy default for API compatibility), `together`.
+  `autoAssign: true` supports fixed or rotate and requires the reviewed preview version;
+  changed workload/order/mode/points return 409. Without an explicit mode, automatic
+  creation uses fixed for compatibility; other API creation defaults to rotate.
+  New mobile plans explicitly use rotate, automatic balancing, and weekly recurrence.
+  A fixed series stores exactly one regular member; its recurrence never rotates owners.
 - `PATCH /chores/:id/assignment { assignedMemberIds, expectedAssignedMemberIds, reason? }` → `{ chore }`.
-  Select one or more unique apartment members to cover this unfinished occurrence. A stale expected
+  Creator only. Select one or more unique apartment members to cover this unfinished occurrence. A stale expected
   assignment returns 409; an already-saved target is safe to retry. Completed chores must be reopened.
   The reason defaults to “Roommate unavailable”; otherwise require 1–160 trimmed characters.
   Records who switched the turn, when, the reason and the before/after assignments.
-- `PATCH /chores/:id { completed: boolean }` → `{ chore }`.
-- `DELETE /chores/:id` → 204.
+  Does not change `regularMemberIds` or the series. Future turns follow the original plan.
+- `PATCH /chores/:id { completed: boolean, comment?, expectedVersion? }` → `{ chore }`.
+  Assigned roommates or creator only (anyone for an unassigned legacy chore). Records completion
+  author/time and optional note atomically; reopening retains the previous completion in activity.
+- `PATCH /chores/:id/details { title, description?, assignedMemberIds, dueDate?, expectedVersion? }`
+  → `{ chore }`, creator only. Edits one occurrence; repeating dates stay fixed.
+- `PATCH /chore-series/:id/plan { title, description?, assignedMemberIds, expectedVersion }`
+  → `{ saved: true }`, creator only, active plans only. Also accepts `assignmentMode`,
+  `points` (1–10), `fromChoreId`. Fixed needs one regular member; rotate/together need
+  an ordered participant list. The first selected roommate owns the effective turn,
+  with an offset preserving the original calendar anchor. Updates the definition and
+  unfinished nondeleted turns from that date onward; preserves completed history and
+  temporary covers. Missing `fromChoreId` uses the series start. Conflicts return 409.
+- `DELETE /chores/:id { expectedVersion? }` → 204, creator only, soft deletion.
+- `POST /chores/:id/restore { expectedVersion? }` → `{ chore }`, creator only, preserving history.
+- `GET /chores/:id/activity` → `{ activity }`, last 100 events in chronological order.
+- `POST /chores/:id/comments { requestId, message }` → 201 `{ saved: true }`. Any apartment member;
+  trimmed message of 1–500 characters, transactionally deduplicated by request ID.
+- `POST /chores/:id/remind { requestId, message? }` → 201 `{ saved: true }`. Unfinished chores assigned
+  to another roommate; one nudge per chore per 24 hours across the apartment, returning 429 otherwise.
+  Targets are recorded and rechecked against current assignments when reading the reminder feed.
 
-Chore fields: `id, title, assignedTo, assignedMemberIds, dueDate, completed, createdBy, createdAt,
-assignmentChangedBy, assignmentChangedAt, assignmentReason`. `assignedTo` retains the first assignee
-for older clients; new clients use the full array. Anyone in the same
-apartment can complete, reopen or remove a chore. Date-only strings preserve the chosen calendar day.
+Chore fields: `id, title, assignedTo, assignedMemberIds, regularMemberIds, points, nextTurn, dueDate, completed, createdBy, createdAt,
+assignmentChangedBy, assignmentChangedAt, assignmentReason, description, completedBy, completedAt,
+deletedAt, version, repeat`. `assignedTo` retains the first assignee for older clients; new clients
+use the full array. Notes/descriptions have a 500-character limit. An outdated `expectedVersion`
+returns 409. Creator permissions survive private profile recovery. Deleted tasks are excluded from
+active lists and reminders. Date-only strings preserve the chosen calendar day.
+Migration `006_chore_collaboration.sql` adds the new fields and `chore_activity` table.
+Migration `008_fixed_chore_plans.sql` adds fixed mode, regular-member snapshots and series versions.
+`repeat` includes `id, title, description, intervalDays, intervalMonths, assignmentMode,
+rotationMemberIds, active, version, points`. `nextTurn` is null or
+`{ dueDate, assignedMemberIds }`, following the next scheduled regular occurrence.
+It does not promise that another already-materialized turn has no temporary cover. Its title/description are the current definition;
+the turn's title/description preserve its own history. `regularMemberIds` describe
+that turn's responsibility; different `assignedMemberIds` indicate temporary cover.
+Migration 009 adds effort points and rotation offsets. `GET /chores/workload` returns
+`{ members, from, to }`, with each member's `memberId, displayName, completedPoints,
+completedTurns` over the last 30 days. Completed points are shared by actual assignees;
+reopened/deleted turns and legacy completions without a timestamp are excluded.
 
 ## Financial writes and balance rules
+
+`POST /chores/plan { requestId, tasks }` confirms 1–12 individually reviewed tasks
+atomically. Each task includes `title, description?, assignedMemberIds, dueDate?,
+intervalDays?, intervalMonths?, assignmentMode?`. Uses the same retry protection
+as other chore plans. `GET /chores/ai/capabilities` returns `{ enabled }`;
+`POST /chores/ai/plan { prompt }` returns `{ summary, tasks }` without writing chores.
+The planner is authenticated, apartment-scoped and limited to five requests per
+10 minutes per IP. Provider results are independently validated before response.
 
 Every POST below, except scanning, requires a UUID `requestId` in its JSON body. The result is stored
 in `financial_requests` in the same transaction as the entry. Concurrent writes lock the apartment.
@@ -106,11 +179,18 @@ entries `{ id, memberId, amountMinor }`. Payment fields add `id, createdAt` to t
 
 ## Receipts
 
+- `POST /receipts/quick-split { requestId, description, paidBy, memberIds, items,
+  printedTotalMinor? }` → 201 `{ expenseId, receiptId, totalMinor, shares }`.
+  After client review, saves a finalized receipt and equal-split expense in one
+  transaction. Validates every member, item, price and optional printed total.
+  Duplicate request IDs return the original result; changed input returns 409.
+  `/money` expenses expose `receiptItems: [{ name, amountMinor }]` for saved item history.
+
 - `GET /receipts/capabilities` → `{ scanningEnabled }`. Enabled by a server-side `OPENAI_API_KEY`.
 - `POST /receipts/scan { image }` → `{ items: [{ name, amountMinor }], totalMinor, currency }`.
   Image is a JPEG/PNG/WebP base64 data URL under 4 MB. Photo reading uses the OpenAI Responses
   API and strict structured output, with `store: false` and a 45-second provider timeout. Roomie
-  does not persist images or log keys. No roommate IDs or assignments are requested from AI.
+  does not persist this scan input or log keys. No roommate IDs or assignments are requested from AI.
   A scan is limited to 10/IP/10 minutes, requires authentication, rejects differing currency,
   invalid/empty items and invalid prices. Client timeout is 55 seconds. No provider key means 503;
   manual receipt entry continues working. Printed totals and prices are reviewed before sharing.
@@ -130,6 +210,22 @@ entries `{ id, memberId, amountMinor }`. Payment fields add `id, createdAt` to t
 Receipt fields: `id, description, paidBy, createdBy, expenseId, createdAt, items`, where items are
 `{ id, name, amountMinor, memberIds }`. Finalized receipts disappear from drafts and appear as expenses.
 
+## Noticeboard
+
+Migration `007_noticeboard.sql` adds apartment notes and author-scoped retry IDs.
+`GET /noticeboard` returns `{ notes }` (100, pinned first then newest) for the caller's apartment.
+`POST /noticeboard { requestId, body }` creates a note (1–1000 trimmed characters),
+deduplicating retries. `PATCH /noticeboard/:id { body, expectedVersion }` edits
+and `DELETE /noticeboard/:id { expectedVersion }` deletes, both author-only.
+Foreign-apartment notes return 404; non-author mutations return 403; stale versions
+return 409. Recovering the author's member identity preserves their permissions.
+Notes also expose `pinned` and `replyCount`. `PATCH /noticeboard/:id/pin { pinned,
+expectedVersion }` is author-only. `GET /noticeboard/:id/replies` returns `{ replies }`
+(the latest 200 in chronological order). `POST /noticeboard/:id/replies { requestId,
+body }` creates a 1–1000-character reply, apartment-scoped and deduplicated.
+`DELETE /noticeboard/:id/replies/:replyId` is reply-author-only. Deleting a note
+cascades its replies; another author cannot delete those replies individually.
+
 ## Synchronization and acceptance
 
 Each active tab fetches on focus/pull-to-refresh and polls at 10-second intervals while the app is
@@ -142,31 +238,32 @@ apartment isolation, rounding, personalized balances, partial/full settlement, c
 retries, fund totals/surplus, receipt extraction validation, self-only claims, ownership, finalization
 and restart persistence in a temporary PostgreSQL schema. Existing onboarding/shopping tests remain.
 Native camera permissions, capture and QR scanning still require physical-phone acceptance.
-Events, announcements, server push notifications and bank transfers are not implemented.
+Household events and announcements are implemented. Server push notifications and bank transfers are not implemented.
 
 ## Recurrence, reminders and corrections
 
 Chore creation accepts `intervalDays` 0 (once), 1, 7 or 14, or `intervalMonths: 1` with `intervalDays: 0`.
 Monthly occurrence dates stay anchored to the original calendar day: Jan 31 → Feb 28 → Mar 31
-(Feb 29 in leap years). The new UI offers weekly, every two weeks, monthly and once; existing daily
-repeats remain supported. Repeating chores require a valid first due date
+(Feb 29 in leap years). The UI offers daily, weekly, every two weeks, monthly and once. Repeating chores require a valid first due date
 within one year and an ordered list of unique apartment-member IDs in `rotationMemberIds`.
 With `assignmentMode: 'rotate'` (default), the first member takes the first occurrence; subsequent
 dates rotate deterministically. Batch chores stagger their first assignees across the selected list.
 With `'together'`, every selected roommate is assigned each occurrence. One-off batches can share
 chores out or assign them together too. Switching changes only the chosen occurrence, leaving the
 series and future turns untouched. Home, Mine and reminder feeds include each assigned member.
-Chore fields add `repeat: null | { id, intervalDays, intervalMonths, assignmentMode, rotationMemberIds, active }`. Each occurrence has its own ID,
+Chore fields include current series metadata in `repeat` as described above. Each occurrence has its own ID,
 completion state and due date. GET /chores lazily materializes due occurrences under row locks,
 with a unique series/date index and a generated-through cursor. Completion never advances rotation;
 removing an occurrence does not recreate it. Due dates use the apartment’s current Prague calendar.
 At most 400 overdue occurrences per series are materialized in one read to bound catch-up work.
 
-- `POST /chore-series/:id/stop {}` → `{ saved: true }`, creator only. Stops generation and removes
+- `POST /chore-series/:id/stop {}` → `{ saved: true }`, creator only. Stops generation and soft-deletes
   future incomplete occurrences, retaining current/overdue/completed history.
-- `GET /reminders` → `{ chores: [{ key,title,dueDate }], receipts: [{ id,description,createdAt }] }`.
+- `GET /reminders` → `{ chores: [{ key,title,dueDate }], receipts: [{ id,description,createdAt }], nudges }`.
   Returns only this member’s unfinished assigned chores and pending receipts with items not selected
-  by them. Projects active recurring turns for 30 days; series/date keys stay stable after materialization.
+  by them. Includes overdue assigned chores and projects active recurring turns for 30 days;
+  series/date keys stay stable after materialization. `nudges` contains up to 20 reminders addressed
+  to the caller in the past seven days, excluding completed/deleted/reassigned chores.
 - `POST /expenses/:id/void { requestId,reason }`, `/settlements/:id/void`, and
   `/contribution-entries/:id/void` → 200 `{ correctedId }`. Creator/sender/contributor only.
   A reason is required (1–160 trimmed characters). Corrections set `voided_at,voided_by,correction_reason`
@@ -196,3 +293,63 @@ adapter and still shows upcoming chores. Physical delivery and notification taps
 Native recovery attempts use SecureStore; browser attempts use sessionStorage. Recovery secrets are
 submitted in JSON rather than URLs. The UI explains that the key grants profile access and is shown only
 when created. Recovery QR codes encode the private key itself and are distinct from apartment invitations.
+
+## Household plans / events
+
+Migration 010 adds `household_events` and `event_responses`.
+
+- `GET /events` → `{ events }`, apartment-scoped, upcoming first and recent past
+  afterward, capped at 200. Fields: `id,title,description,date,time,location,
+  createdBy,version,responses: [{ memberId,response }]`.
+- `POST /events { requestId,title,date,time?,location?,description? }` → 201 `{ event }`.
+  Valid YYYY-MM-DD, optional HH:mm; title 1–120, location 160, description 1000.
+- `PATCH /events/:id { title,date,time?,location?,description?,expectedVersion }`
+  → `{ event }`, creator only. Stale changes return 409.
+- `PATCH /events/:id/response { response: going|maybe|declined }` → `{ saved }`.
+  Only the session member's response changes; explicit repeats are safe.
+- `DELETE /events/:id { expectedVersion }` → 204, creator only; removes RSVPs too.
+
+Event dates/times are household calendar values, not remote notification schedules.
+
+## Monthly reports and CSV
+
+- `GET /money/report?month=YYYY-MM` → `{ month,totalMinor,yourShareMinor,expenseCount,
+  entries }`. Active spending and exact personal shares exclude voided expenses.
+  The latest 200 expense entries include corrections. Aggregates cover the full month.
+- `GET /money/export?month=YYYY-MM` → `{ filename,csv }`. Up to 10,000 expense,
+  recorded-payment and contribution records, with participants, corrections and
+  active/voided status. The app downloads a CSV file on web and shares CSV text natively.
+
+Reports derive apartment/member identity from the session. Month boundaries use
+Europe/Prague. CSV quotes all cells, escapes quotes/newlines, and neutralizes text
+that could start a spreadsheet formula. No personal-only records enter this export.
+
+## Personal expenses and reference photos
+
+Migration 011 adds `personal_expenses` and `household_photos`.
+
+- `GET /personal-expenses?month=YYYY-MM` → `{ month,expenses,totalMinor }`, owner-only.
+- `POST /personal-expenses { requestId,description,amountMinor,date,notes? }`
+  → 201 `{ expense }`, deduplicated. Description 1–120, positive integer amount
+  up to 100,000,000 minor units, valid expense date, notes up to 500.
+- `PATCH /personal-expenses/:id { description,amountMinor,date,notes?,expectedVersion }`
+  → `{ expense }`; `DELETE /personal-expenses/:id { expectedVersion }` → 204.
+- `GET /personal-expenses/export?month=YYYY-MM` → `{ filename,csv }`, owner-only.
+  Monthly private read/export is capped at 10,000 entries.
+
+A personal record exposes `id,description,amountMinor,date,notes,version`. Access by
+another roommate or apartment returns 404. Shared balances/funds/reports are unchanged.
+Recovering the same member identity restores private access.
+
+- `GET /attachments/:type/:id` → `{ image,version }`, image a data URL or null.
+- `PATCH /attachments/:type/:id { image,expectedVersion }` → `{ saved }`. Image is
+  a JPEG/PNG/WebP base64 data URL, at most 768,000 decoded bytes, validated by MIME,
+  base64 form and file signature. The route accepts a bounded 1100 KB JSON payload.
+  A null image removes the saved photo; a versioned tombstone rejects stale reuploads.
+  A new record expects version 0. At most one photo per parent; replacing increments version.
+
+Types: `shopping`, `expense`, `personal`. Shared shopping photos can be changed by
+any apartment member; shared expense photos only by the expense creator. Personal
+photos are owner-only. Parent checks enforce read access too. Photos are stored in
+PostgreSQL and removed with a deleted parent; expense correction preserves the parent.
+This opt-in saved attachment is separate from the non-persisted AI receipt scan input.

@@ -1,7 +1,19 @@
 # Roomie
+
+**New teammate? Start with [SETUP.md](SETUP.md)** for first-time setup, daily run
+commands, and troubleshooting.
+
+**Household workflow and AI:** [feature comparison, new design, AI setup and remaining gaps](docs/FLATASTIC_COMPARISON_AND_AI.md).
+Home now includes a personal seven-day chore view, AI-assisted receipt reading with
+a reviewed automatic equal split, AI chore-plan drafts and a shared Noticeboard.
+Live AI requires a server-side OpenAI key; manual flows work without it.
+
 A shared apartment app in development for TAM.
+Chores are the primary workflow: see your turn, divide the work, mark it done and
+keep a shared conversation. See [the chore guide](docs/CHORE_WORKFLOW.md) for the
+new screens, creator permissions, deletion recovery and reminder behavior.
 Implemented: anonymous create/join, short invitation codes and QR scanning, saved device sessions,
-a redesigned Home/Shopping/Chores/Money/Apartment interface, shared shopping and assigned chores,
+a redesigned Home/Chores/Shopping/Board/Apartment interface, shared shopping and assigned chores,
 equal and custom expense splits, personal balances and recorded payments, flexible shared funds,
 shared receipt drafts with each roommate selecting their own items, recurring chore rotation,
 money corrections, saved drafts, private profile recovery and opt-in device reminders. PostgreSQL persists the
@@ -9,20 +21,34 @@ household data. Photo receipt reading is available when a server-side OpenAI key
 
 ## New household features
 
-- **Home:** your balance, your pending chores, shopping count, and an invitation shortcut.
-- **Shopping:** one shared list, suggestions, search, completion, and removal confirmation.
-- **Chores:** select several tasks (kitchen, washroom, living room, hallway, bins, vacuuming or a
-  custom chore), choose roommates, and repeat weekly, every two weeks or monthly, or do them once.
-  Share chores out with rotating turns, or assign everyone selected to work together. Monthly dates
-  follow calendar months, clamping short months without losing the original day. Complete/reopen
-  each occurrence and filter To do/Mine/Done. **Switch turn** lets you choose one or more covering
-  roommates and add a reason when someone is unavailable; later turns keep their usual rotation.
-  A calendar picker and saved drafts simplify planning. Existing daily repeats remain supported.
-- **Money:** choose who paid and who shares an expense, then split equally or enter exact custom
+- **Home:** your next chores, who does what, apartment progress, reminders and recent updates.
+- **Shopping:** multiple tagged lists, quantities, notes, reference photos, editing, custom order,
+  suggestions, search, completion and removal confirmation.
+- **Noticeboard:** shared notes, pinned announcements and reply threads; authors control their own posts/replies.
+- **Household plans:** dated maintenance, inspections or meetings with optional time/place and attendance responses.
+- **Reports and personal spending:** monthly household reports, exact personal shares, CSV export and
+  separate private expense tracking under Apartment. Browser exports a CSV file; Android shares CSV text.
+- **AI receipt split:** scan or manually enter items, review payer and participants, and confirm
+  the exact equal shares. The finalized receipt retains its items in expense history.
+- **AI chore plan:** describe the work, review suggested assignments and editable checklists,
+  then explicitly confirm. Both AI features require server-side OpenAI configuration.
+- **Chores:** a three-step form to choose tasks, assign roommates and set a date. Select kitchen,
+  bathroom, living room, hallway, trash, floors or a custom chore. Repeat weekly, every two weeks
+  or monthly, or do them once. Weekly and all roommates are selected to start.
+  New plans default to fair rotation: each repeat passes the job to the next selected roommate.
+  Choose fixed ownership instead, or customize participant order and 1–10 effort points.
+  Automatic starting assignments consider estimated existing effort. The table keeps one row per
+  chore, with current and next scheduled roommates, status and cover information. Sick/away cover
+  affects only one occurrence. Creators can edit participants, order, rule, checklist and points;
+  completed history is retained. A 30-day scorecard shows completed effort credit.
+  Anyone in the apartment can comment or remind another assignee; assigned roommates or the creator
+  can finish/reopen work. Only creators edit, delete and restore chores; Recently deleted preserves history.
+  See [the chore guide](docs/CHORE_WORKFLOW.md) for the exact fairness policy and limitations.
+- **Shared expenses (under Apartment):** choose who paid and who shares an expense, then split equally or enter exact custom
   amounts. Roomie allocates remaining cents deterministically. Each person sees their own balance;
   Settle up records a payment already made outside the app. The entry’s creator can undo
   an expense or payment with a required reason; the original stays visible in the history.
-- **Shared funds:** create a goal such as Party food. Roommates record their own contributions;
+- **Shared funds:** create a goal such as Cleaning supplies. Roommates record their own contributions;
   the bar shows the total, remaining amount, or surplus. Contributions do not change expense balances.
   My contributions lists your entries and lets you undo a mistake without hiding the original.
 - **Receipts:** enter items manually or photograph a receipt. Review the names, prices and printed
@@ -35,7 +61,8 @@ Choose EUR or CZK at creation; existing apartments keep their currency. Screens 
 pull-to-refresh and every 10 seconds while the tab and app are active. This is polling, not instant push.
 Financial writes include transactionally stored retry identifiers so retrying the same entry cannot
 record it twice. Pending requests now persist locally: after a reload, open Money and use
-Confirm saved entry to finish the same request safely. Chore creation uses the same retry protection.
+Confirm saved entry to finish the same request safely. Chore plans, comments and reminders use
+the same retry protection, with their pending confirmations on Chores.
 Unsubmitted chore, expense, fund, contribution and receipt forms are saved per member on this device;
 Discard draft clears them. Requests are not automatically submitted while offline.
 
@@ -48,11 +75,12 @@ device. Creating a new key replaces the previous one; Disable my recovery key re
 private. The server stores only a SHA-256 hash; a lost recovery response can be retried with the same
 request identifier. Native retry secrets use SecureStore; web recovery attempts use sessionStorage.
 
-In Apartment, **Gentle nudges** controls chore/receipt reminders and a preferred time (8 am/6 pm).
+The Home bell and Apartment reminder settings control notifications and a preferred time (8 am/6 pm).
 Notifications start disabled and permission is requested only when enabling them. Native reminders
 are scheduled locally for known tasks, including upcoming rotation turns. The app checks for shared
 updates when foregrounded, every minute, and after confirmed writes; it projects the next 30 days.
-Each occurrence/receipt gets at most one delivered reminder. Completed chores, finalized receipts,
+Chores get a pre-turn reminder and daily follow-ups for unfinished work; roommate nudges are
+delivered once per reminder. Receipts get one selection reminder. Completed chores, finalized receipts,
 and stopped repeats are reconciled against the local schedule. Tapping a reminder opens its screen.
 Browser preview shows upcoming tasks and accurately marks device notifications unavailable.
 These are local notifications, not server push: roommates’ new changes require opening Roomie to sync.
@@ -66,7 +94,7 @@ then `npm run android`. An old installed debug binary cannot load the new native
 In `backend/.env`, add `OPENAI_API_KEY` and optionally `RECEIPT_MODEL=gpt-4.1-mini`, then restart
 the API. Keep the key on the server; never use an `EXPO_PUBLIC_` key. With no key configured,
 receipt entry and shared item splitting still work. The scan flow explains that the photo is sent
-to OpenAI. Roomie does not store the photo. Scanning reads only items and prices, with no person
+to OpenAI. The Roomie backend does not store the photo. Scanning reads only items and prices, with no person
 assignment. Mismatched receipt currency is rejected, and prices remain editable before sharing.
 
 The camera uses the existing expo-camera dependency. Native camera capture and the updated
@@ -305,7 +333,9 @@ requires Metro; a standalone assessment APK and a deployed backend still need to
 ## First milestone
 Create/join with saved sessions and server persistence is implemented and can be tested with two
 independent browser profiles. Verify this flow on two physical phones before native acceptance.
-Shared Shopping, Chores, Money, funds and receipt splitting are implemented. Events and announcements remain future work.
+Shared Shopping, Chores, Money, funds, receipt splitting and a household Noticeboard are implemented.
+Events, weighted chore points, multiple shopping lists, reference photos, reports and private spending are implemented.
+Server push, date-range absences and recurring bills remain future work. See [feature status](docs/FEATURE_STATUS.md).
 See docs/SIX_WEEK_PLAN.md and docs/API_AND_DATA.md.
 
 Official references checked 6 October 2026:

@@ -106,8 +106,8 @@ describe('everyday improvements with PostgreSQL',()=>{
  it('switches just one unavailable roommate’s turn, audits once and moves its reminders',async()=>{
   const first=(await weekly()).body.chore;
   const body={assignedMemberIds:[alex.member.id],expectedAssignedMemberIds:first.assignedMemberIds,reason:'David is away'};
-  const replies=await Promise.all([request(`/chores/${first.id}/assignment`,{method:'PATCH',body,token:alex.token}),request(`/chores/${first.id}/assignment`,{method:'PATCH',body,token:alex.token})]);
-  assert.ok(replies.every(r=>r.status===200));assert.ok(replies.every(r=>r.body.chore.assignmentReason==='David is away' && r.body.chore.assignmentChangedBy===alex.member.id));
+  const replies=await Promise.all([request(`/chores/${first.id}/assignment`,{method:'PATCH',body}),request(`/chores/${first.id}/assignment`,{method:'PATCH',body})]);
+  assert.ok(replies.every(r=>r.status===200));assert.ok(replies.every(r=>r.body.chore.assignmentReason==='David is away' && r.body.chore.assignmentChangedBy===david.member.id));
   assert.equal((await pool.query('SELECT count(*) FROM chore_assignment_changes WHERE chore_id=$1',[first.id])).rows[0].count,'1');
   assert.ok(!(await request('/reminders')).body.chores.some(c=>c.dueDate===today));
   assert.ok((await request('/reminders',{token:alex.token})).body.chores.some(c=>c.dueDate===today));

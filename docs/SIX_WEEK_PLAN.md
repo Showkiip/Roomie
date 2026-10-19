@@ -1,4 +1,9 @@
 # Roomie: six-week delivery plan
+
+**Scope update, 19 October 2026:** this is the original course planning baseline.
+The user has since expanded the household workflow to fair recurring chores, AI,
+noticeboard conversations, reference photos and private spending. See
+[Feature status](FEATURE_STATUS.md) for current implementation and remaining work.
 Planning window: 6 October–16 November 2026. Actual workshop dates take priority.
 
 ## Team and ownership

@@ -19,9 +19,20 @@ const paths = {
   camera: 'M4 7h4l2-3h4l2 3h4v14H4V7Zm12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
   back: 'm14 6-6 6 6 6',
   copy: 'M8 8h13v13H8V8ZM16 8V3H3v13h5',
+  kitchen: 'M4 3v6a3 3 0 0 0 6 0V3M7 3v18M17 3c-3 3-3 8 0 9h3V3h-3Zm3 9v9',
+  bathroom: 'M3 12h18v4a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4v-4Zm2 0V6a3 3 0 0 1 6 0M5 20v1m14-1v1',
+  broom: 'm15 3-5 9M7 11l7 4-3 7-9-5 5-6ZM6 16l-2 3m6-1-2 3',
+  bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9Zm4 12a2 2 0 0 0 4 0',
+  message: 'M21 11a8 8 0 0 1-8 8H8l-5 3V11a9 9 0 0 1 18 0ZM7 10h10M7 14h6',
+  edit: 'm14 5 5 5M4 20l5-1L21 7l-5-5L4 14v6Z',
+  restore: 'M3 4v6h6M3 10a9 9 0 1 1 1 8',
+  calendar: 'M4 5h16v16H4V5ZM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2M8 17h2',
+  people: 'M3 21v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm7 1a4 4 0 0 1 0 7m2 3a4 4 0 0 1 3 4v3',
+  sparkles: 'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3ZM21 2v4m-2-2h4M3 19v3m-1-1.5h3',
+  board: 'M4 3h16v18H4V3ZM8 7h8M8 11h8M8 15h5',
 } as const;
 
-export function Icon({ name, size = 22, color = '#214C36' }: {
+export function Icon({ name, size = 22, color = '#405AE6' }: {
   name: keyof typeof paths;
   size?: number;
   color?: ColorValue;

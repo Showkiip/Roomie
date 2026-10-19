@@ -3,6 +3,11 @@ import express from 'express';
 import cors from 'cors';
 import { registerHousehold } from './household.js';
 import { registerIdentity } from './identity.js';
+import { registerNoticeboard } from './noticeboard.js';
+import { registerShopping } from './shopping.js';
+import { registerEvents } from './events.js';
+import { registerPersonalExpenses } from './personal-expenses.js';
+import { registerPhotos } from './photos.js';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -40,24 +45,6 @@ function memberFrom(row) {
 }
 
 const tokenHash = token => createHash('sha256').update(token).digest('hex');
-
-function shoppingItemFrom(row) {
-  return {
-    id: row.id,
-    apartmentId: row.apartment_id,
-    name: row.name,
-    purchased: row.purchased,
-    createdBy: row.created_by,
-    createdAt: row.created_at,
-  };
-}
-
-function shoppingId(req) {
-  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(req.params.id)) {
-    throw new HttpError(400, 'Invalid shopping item.');
-  }
-  return req.params.id;
-}
 
 // Prototype limiter: scoped to the process and reset on restart.
 function rateLimiter(maxAttempts, windowMs) {
@@ -121,11 +108,12 @@ async function issueSession(client, apartment, member, token = randomBytes(32).t
   };
 }
 
-export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, receiptReader, today } = {}) {
+export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, receiptReader, chorePlanner, today } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(cors());
   app.use('/receipts/scan', express.json({ limit: '6mb' }));
+  app.use('/attachments',express.json({limit:'1100kb'}));
   app.use(express.json({ limit: '100kb' }));
   // Authenticated responses include private membership and invitation data.
   app.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -204,42 +192,14 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
     res.status(204).end();
   });
 
-  app.get('/shopping', authenticate, async (req, res) => {
-    const { rows } = await pool.query(
-      'SELECT * FROM shopping_items WHERE apartment_id = $1 ORDER BY purchased, created_at DESC, id',
-      [req.session.apartment.id],
-    );
-    res.json({ items: rows.map(shoppingItemFrom) });
-  });
-  app.post('/shopping', authenticate, async (req, res) => {
-    const name = textField(req.body, 'name', 'Item name', 120);
-    const { rows: [item] } = await pool.query(
-      'INSERT INTO shopping_items (id, apartment_id, name, created_by) VALUES ($1, $2, $3, $4) RETURNING *',
-      [randomUUID(), req.session.apartment.id, name, req.session.member.id],
-    );
-    res.status(201).json({ item: shoppingItemFrom(item) });
-  });
-  app.patch('/shopping/:id', authenticate, async (req, res) => {
-    const id = shoppingId(req);
-    if (typeof req.body?.purchased !== 'boolean') throw new HttpError(400, 'Purchased must be true or false.');
-    const { rows: [item] } = await pool.query(
-      'UPDATE shopping_items SET purchased = $1 WHERE id = $2 AND apartment_id = $3 RETURNING *',
-      [req.body.purchased, id, req.session.apartment.id],
-    );
-    if (!item) throw new HttpError(404, 'This shopping item is no longer available. Refresh the list.');
-    res.json({ item: shoppingItemFrom(item) });
-  });
-  app.delete('/shopping/:id', authenticate, async (req, res) => {
-    const result = await pool.query(
-      'DELETE FROM shopping_items WHERE id = $1 AND apartment_id = $2',
-      [shoppingId(req), req.session.apartment.id],
-    );
-    if (!result.rowCount) throw new HttpError(404, 'This shopping item is no longer available. Refresh the list.');
-    res.status(204).end();
-  });
+  registerShopping(app,pool,{authenticate,HttpError,textField,transaction});
 
-  registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader, today });
+  registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader, chorePlanner, today });
   registerIdentity(app, pool, { authenticate, HttpError, transaction, rateLimiter, issueSession });
+  registerNoticeboard(app, pool, { authenticate, HttpError, textField, transaction });
+  registerEvents(app,pool,{authenticate,HttpError,textField,transaction,today});
+  registerPersonalExpenses(app,pool,{authenticate,HttpError,textField,transaction});
+  registerPhotos(app,pool,{authenticate,HttpError,transaction});
 
   app.use((_req, res) => res.status(404).json({ error: 'Endpoint not implemented.' }));
   app.use((error, _req, res, _next) => {

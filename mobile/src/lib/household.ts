@@ -1,11 +1,13 @@
-export type Chore = { id: string; title: string; assignedTo: string | null; assignedMemberIds: string[]; dueDate: string | null; completed: boolean; createdBy: string; createdAt: string; assignmentChangedBy: string | null; assignmentChangedAt: string | null; assignmentReason: string | null; repeat: { id: string; intervalDays: number; intervalMonths: number; assignmentMode: 'rotate' | 'together'; rotationMemberIds: string[]; active: boolean } | null };
+export type Chore = { id: string; title: string; description: string; assignedTo: string | null; assignedMemberIds: string[]; regularMemberIds: string[]; points: number; nextTurn: { dueDate: string; assignedMemberIds: string[] } | null; dueDate: string | null; completed: boolean; completedBy: string | null; completedAt: string | null; deletedAt: string | null; version: number; createdBy: string; createdAt: string; assignmentChangedBy: string | null; assignmentChangedAt: string | null; assignmentReason: string | null; repeat: { id: string; title: string; description: string; points: number; intervalDays: number; intervalMonths: number; assignmentMode: 'rotate' | 'together' | 'fixed'; rotationMemberIds: string[]; active: boolean; version: number } | null };
+export type ChoreActivity = { id: string; choreId: string; choreTitle: string; memberId: string; displayName: string; kind: 'comment' | 'completed' | 'reopened' | 'updated' | 'deleted' | 'restored' | 'reminder' | 'assignment'; message: string; createdAt: string };
+export type ChoreFeed = { chores: Chore[]; activity: ChoreActivity[] };
 export type Share = { memberId: string; amountMinor: number };
 export type Correction = { voidedAt: string | null; correctionReason: string | null };
-export type Expense = Correction & { id: string; description: string; totalMinor: number; paidBy: string; createdBy: string; shares: Share[]; createdAt: string };
+export type Expense = Correction & { id: string; description: string; totalMinor: number; paidBy: string; createdBy: string; shares: Share[]; receiptItems?: {name:string;amountMinor:number}[]; createdAt: string };
 export type Transfer = { fromMember: string; toMember: string; amountMinor: number };
 export type Fund = { id: string; title: string; targetMinor: number; contributedMinor: number; createdBy: string; entries: (Correction & { id: string; memberId: string; amountMinor: number })[] };
 export type Money = { balances: { memberId: string; displayName: string; balanceMinor: number }[]; transfers: Transfer[]; expenses: Expense[]; contributions: Fund[]; settlements: (Correction & Transfer & { id: string; createdAt: string })[] };
-export type ReminderFeed = { chores: { key: string; title: string; dueDate: string }[]; receipts: { id: string; description: string; createdAt: string }[] };
+export type ReminderFeed = { chores: { key: string; title: string; dueDate: string }[]; receipts: { id: string; description: string; createdAt: string }[]; nudges?: ChoreActivity[] };
 export type ReceiptItem = { id: string; name: string; amountMinor: number; memberIds: string[] };
 export type Receipt = { id: string; description: string; paidBy: string; createdBy: string; expenseId: string | null; items: ReceiptItem[]; createdAt: string };
 

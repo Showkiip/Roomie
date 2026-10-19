@@ -7,12 +7,14 @@ test('plans local calendar reminders and respects each preference',()=>{
  const now=new Date('2026-10-18T12:00:00');
  assert.deepEqual(planReminders(feed,{chores:false,receipts:false,hour:18},now),[]);
  const plans=planReminders(feed,{chores:true,receipts:true,hour:18},now);
- assert.equal(plans.length,2);const chore=plans.find(p=>p.kind==='chore');
+ assert.equal(plans.length,5);const chore=plans.find(p=>p.kind==='chore');
  assert.equal(new Date(chore.at).getDate(),19);assert.equal(new Date(chore.at).getHours(),18);
  assert.equal(chore.route,'/(tabs)/chores');assert.equal(plans.find(p=>p.kind==='receipt').route,'/(tabs)/money');
 });
-test('does not notify about past chores or exceed device scheduling limits',()=>{
- assert.equal(planReminders(feed,{chores:true,receipts:false,hour:18},new Date('2026-10-21T12:00:00')).length,0);
+test('follows up unfinished past chores without exceeding device scheduling limits',()=>{
+ const late=planReminders(feed,{chores:true,receipts:false,hour:18},new Date('2026-10-21T12:00:00'));
+ assert.equal(late.length,3);assert.ok(late.every(p=>p.key.startsWith('followup:')));
+ assert.equal(new Date(late[0].at).getDate(),21);assert.equal(new Date(late[0].at).getHours(),18);
  const many={chores:Array.from({length:100},(_,i)=>({key:`${i}`,title:'Task',dueDate:'2026-10-20'})),receipts:[]};
  assert.equal(planReminders(many,{chores:true,receipts:false,hour:18},new Date('2026-10-18T12:00:00')).length,40);
 });
@@ -25,4 +27,20 @@ test('reminders are not repeated after delivery and can be rescheduled before th
  assert.deepEqual(eligibleReminders([plan],[{key:plan.key,at:500}],new Set(),1000),[]);
  assert.deepEqual(eligibleReminders([plan],[{key:plan.key,at:1500}],new Set(),1000),[plan]);
  assert.deepEqual(eligibleReminders([plan],[{key:plan.key,at:500}],new Set([plan.key]),1000),[plan]);
+});
+
+test('roommate reminders respect opt-in and use stable delivery identifiers',()=>{
+ const nudged={chores:[],receipts:[],nudges:[{id:'n1',displayName:'Sam',choreTitle:'Kitchen',message:'Please check the sink.'}]};
+ const now=new Date('2026-10-21T12:00:00');
+ assert.equal(planReminders(nudged,{chores:false,receipts:false,hour:18},now).length,0);
+ const [plan]=planReminders(nudged,{chores:true,receipts:false,hour:18},now);
+ assert.equal(plan.key,'nudge:n1');assert.equal(plan.at,now.getTime()+5000);
+ assert.match(plan.body,/Kitchen/);assert.equal(plan.route,'/(tabs)/chores');
+ assert.deepEqual(eligibleReminders([plan],[{key:plan.key,at:now.getTime()-1000}],new Set(),now.getTime()),[]);
+});
+test('follow-ups cross calendar boundaries and disappear with completed chores',()=>{
+ const now=new Date('2026-12-31T19:00:00');
+ const plans=planReminders({chores:[{key:'c',title:'Kitchen',dueDate:'2026-12-30'}],receipts:[]},{chores:true,receipts:false,hour:18},now);
+ assert.equal(new Date(plans[0].at).getFullYear(),2027);assert.equal(new Date(plans[0].at).getMonth(),0);assert.equal(new Date(plans[0].at).getDate(),1);
+ assert.deepEqual(planReminders({chores:[],receipts:[]},{chores:true,receipts:false,hour:18},now),[]);
 });

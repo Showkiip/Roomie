@@ -33,10 +33,10 @@ export function ReceiptScanner({ onRead, onClose }: { onRead: (result: ScannedRe
   }
   return <Modal visible animationType="slide" onRequestClose={onClose}><Screen>
     <Text style={styles.brand}>Scan a receipt</Text><Text style={styles.body}>Keep the whole receipt in view, with good lighting.</Text>
-    <Text style={styles.muted}>Your photo is sent to OpenAI to read items and prices. Review the result before sharing it. People are never assigned automatically.</Text>
+    <Text style={styles.muted}>Your photo is sent to OpenAI to read items and prices. Review the result and choose who shares the purchase before saving.</Text>
     {!permission?.granted ? <View style={styles.card}><Text style={styles.body}>Allow the camera to photograph your receipt.</Text><Button title={permission?.canAskAgain === false ? 'Open camera settings' : 'Allow camera'} onPress={() => {
       void (permission?.canAskAgain === false ? Linking.openSettings() : requestPermission()).catch(() => setError('Camera access failed. You can enter the items manually.'));
-    }} /></View> : foreground ? <View style={{ height: 360, borderRadius: 22, overflow: 'hidden', backgroundColor: '#225648' }}><CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" onCameraReady={() => setReady(true)} onMountError={() => { setReady(false); setError('Your camera could not start. Enter the items manually instead.'); }} /></View> : <Text style={styles.muted}>Return to Roomie to use the camera.</Text>}
+    }} /></View> : foreground ? <View style={{ height: 360, borderRadius: 22, overflow: 'hidden', backgroundColor: '#405AE6' }}><CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" onCameraReady={() => setReady(true)} onMountError={() => { setReady(false); setError('Your camera could not start. Enter the items manually instead.'); }} /></View> : <Text style={styles.muted}>Return to Roomie to use the camera.</Text>}
     {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
     {permission?.granted ? <Button title={busy ? 'Reading items and prices…' : 'Take photo & read receipt'} loading={busy} disabled={!ready || !foreground} onPress={() => { void capture(); }} /> : null}
     <Button title="Enter items manually" secondary onPress={onClose} />

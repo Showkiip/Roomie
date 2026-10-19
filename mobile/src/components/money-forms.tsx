@@ -59,8 +59,8 @@ export function FundForm({ fund, onClose, onSaved }: Omit<Props, 'members'> & { 
     void action.submit(fund ? `/contributions/${fund.id}/entries` : '/contributions', fund ? { amountMinor: minor } : { title, targetMinor: minor });
   }
   return <Sheet title={fund ? 'Chip in a little' : 'Start a shared fund'} onClose={onClose} busy={action.locked}>
-    <Text style={styles.muted}>{fund ? `For ${fund.title}. Everyone adds what they can.` : 'Party food, a new plant, or something for the whole home. No equal split needed.'}</Text>
-    {fund ? <Text style={styles.notice}>{formatMoney(Math.max(0, fund.targetMinor - fund.contributedMinor), session!.apartment.currency)} left to reach the goal</Text> : <Field label="Fund name" placeholder="e.g. Party food" value={title} onChangeText={setTitle} maxLength={120} editable={!action.locked && draft.ready} />}
+    <Text style={styles.muted}>{fund ? `For ${fund.title}. Everyone adds what they can.` : 'Cleaning supplies, new furniture, or something for the whole home. No equal split needed.'}</Text>
+    {fund ? <Text style={styles.notice}>{formatMoney(Math.max(0, fund.targetMinor - fund.contributedMinor), session!.apartment.currency)} left to reach the goal</Text> : <Field label="Fund name" placeholder="e.g. Cleaning supplies" value={title} onChangeText={setTitle} maxLength={120} editable={!action.locked && draft.ready} />}
     <Field label={`${fund ? 'Your contribution' : 'Goal'} (${session!.apartment.currency})`} placeholder="0.00" value={value} onChangeText={setValue} keyboardType="decimal-pad" editable={!action.locked && draft.ready} />
     <Text style={styles.muted}>This records a contribution. Roomie doesn’t transfer money or change your expense balance.</Text>
     {action.error || draft.error ? <Text style={styles.error} accessibilityRole="alert">{action.error || draft.error}</Text> : null}

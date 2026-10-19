@@ -1,46 +1,62 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { Avatar, Button, colors, Empty, Header, IconButton, Screen, styles } from '../../components/ui';
+import { Button, colors, Empty, Field, IconButton, Progress, Screen, styles } from '../../components/ui';
 import { Icon } from '../../components/icon';
+import { ChoreCard } from '../../components/chore-card';
+import { ChoreDetail } from '../../components/chore-detail';
+import { ChoreScoreboard } from '../../components/chore-scoreboard';
+import { ChoreTable } from '../../components/chore-table';
+import { AiChorePlanner } from '../../components/ai-chore-planner';
+import { writeLocal } from '../../lib/draft-storage';
+import { AddChores } from '../../components/chore-forms';
 import { useSession } from '../../context/session';
-import { useResource, useFormAction } from '../../hooks/use-resource';
-import { AddChores, SwitchChoreTurn } from '../../components/chore-forms';
+import { useResource } from '../../hooks/use-resource';
+import { usePendingActions } from '../../hooks/use-pending-actions';
 import { useMembers } from '../../hooks/use-members';
-import { Chore, dueLabel, localDate } from '../../lib/household';
+import { ChoreFeed, localDate } from '../../lib/household';
+import { chorePlanRows } from '../../lib/chores';
 
 export default function Chores() {
   const { session } = useSession();
-  const resource = useResource<{ chores: Chore[] }>('/chores');
-  const { members, error: membersError } = useMembers();
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [searching, setSearching] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [filter, setFilter] = useState('todo');
-  const [removing, setRemoving] = useState<string>();
-  const [feedback, setFeedback] = useState('');
-  const [switching,setSwitching] = useState<Chore | null>(null);
-  const action = useFormAction(() => resource.refresh());
+  const [planning, setPlanning] = useState(false);
+  const [selected, setSelected] = useState<string>();
+  const resource = useResource<ChoreFeed>(filter === 'deleted' ? '/chores?deleted=true' : '/chores');
+  const { members, error: membersError } = useMembers();
+  const pending = usePendingActions(async entry => { if (session && (entry.path === '/chores/plan' || entry.path === '/chores/batch')) await writeLocal(`roomie.draft.${session.member.id}.${entry.path === '/chores/plan' ? 'ai-chore-plan' : 'chore'}`, null); await resource.refresh(); }, 'chores');
   if (!session) return null;
   const chores = resource.data?.chores ?? [];
-  const visible = chores.filter(c => filter === 'done' ? c.completed : !c.completed && (filter !== 'mine' || c.assignedMemberIds.includes(session.member.id)));
   const completed = chores.filter(c => c.completed).length;
-  return <Screen tabs refreshing={resource.loading} onRefresh={() => { void resource.refresh(); }}>
-    <Header title="Chores" apartment={session.apartment.name} subtitle="A happy home is a team effort." right={<IconButton icon="plus" label="Add chore" disabled={!members.length} onPress={() => setAdding(true)} />} />
-    <View style={[styles.card, { backgroundColor: colors.lilac }]}><View style={styles.row}><View style={styles.fill}><Text style={styles.section}>{chores.length && completed === chores.length ? 'Look at you, all done!' : 'Little tasks. Big difference.'}</Text><Text style={styles.muted}>{resource.data ? `${completed} of ${chores.length} chores done` : 'Getting your shared chores…'}</Text></View><Icon name="chores" size={36} /></View></View>
-    <View style={styles.chips}>{[['todo', 'To do'], ['mine', 'Mine'], ['done', 'Done']].map(([value, label]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: filter === value }} onPress={() => setFilter(value)} style={[styles.chip, filter === value && styles.selectedChip]}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
-    {resource.error || membersError || action.error ? <Text style={styles.error} accessibilityRole="alert">{resource.error || membersError || action.error}</Text> : null}
-    {feedback ? <Text style={styles.notice} accessibilityLiveRegion="polite">{feedback}</Text> : null}
-    <View style={styles.card}>
-      {!resource.data && resource.loading ? <ActivityIndicator color={colors.green} /> : visible.length ? visible.map((c, i) => {
-        const assignees = members.filter(m => c.assignedMemberIds.includes(m.id));
-        const overdue = !c.completed && !!c.dueDate && c.dueDate < localDate();
-        return <View key={c.id} style={{ gap: 12 }}>{i ? <View style={styles.rule} /> : null}<View style={styles.row}>
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: c.completed, disabled: action.busy }} accessibilityLabel={`Complete ${c.title}`} disabled={action.busy} onPress={() => { void action.submit(`/chores/${c.id}`, { completed: !c.completed }, 'PATCH').then(saved => { if (saved) setFeedback(c.completed ? 'Chore moved back to To do.' : 'Chore done. Nice teamwork!'); }); }} style={{ width: 44, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}><View style={{ width: 27, height: 27, borderRadius: 9, borderWidth: 1.5, borderColor: colors.green, backgroundColor: c.completed ? colors.green : 'white', alignItems: 'center', justifyContent: 'center' }}>{c.completed ? <Icon name="check" color="white" size={18} /> : null}</View></Pressable>
-          <View style={styles.fill}><Text style={[styles.label, { fontSize: 16 }, c.completed && { textDecorationLine: 'line-through', color: colors.muted }]}>{c.title}</Text><Text style={[styles.muted, overdue && { color: '#A14731' }]}>{overdue ? 'Overdue · ' : ''}{dueLabel(c.dueDate)} · {assignees.map(m=>m.displayName).join(' + ') || 'Anyone'}</Text>{c.assignmentReason ? <Text style={styles.muted}>Turn switched · {c.assignmentReason}</Text> : null}{c.repeat ? <Text style={styles.muted}>{c.repeat.active ? c.repeat.intervalMonths ? 'Repeats monthly' : c.repeat.intervalDays === 7 ? 'Repeats weekly' : c.repeat.intervalDays === 14 ? 'Repeats every two weeks' : 'Repeats daily' : 'Repeat stopped'}</Text> : null}</View>
-          {assignees.length===1 ? <Avatar name={assignees[0].displayName} id={assignees[0].id} size={28} /> : assignees.length>1 ? <Text style={styles.muted}>{assignees.length} people</Text> : null}<Pressable accessibilityRole="button" accessibilityLabel={`Remove ${c.title}`} disabled={action.busy} onPress={() => setRemoving(c.id)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name="trash" size={18} color={colors.muted} /></Pressable>
-        </View>{!c.completed ? <Pressable accessibilityRole="button" accessibilityLabel={`Switch turn for ${c.title}`} disabled={action.busy || !members.length} style={{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:12,backgroundColor:colors.lime,borderRadius:18}} onPress={()=>setSwitching(c)}><Text style={styles.chipText}>Switch turn ↔</Text></Pressable> : null}{removing === c.id ? <><Text style={styles.muted}>{c.repeat ? 'Remove this occurrence only? The other turns stay in place.' : 'Remove this chore for everyone?'}</Text><View style={styles.row}><View style={styles.fill}><Button title="Keep it" secondary onPress={() => setRemoving(undefined)} /></View><View style={styles.fill}><Button title="Remove chore" loading={action.busy} onPress={() => { void action.submit(`/chores/${c.id}`, undefined, 'DELETE').then(saved => { if (saved) setRemoving(undefined); }); }} /></View></View>{c.repeat?.active && c.createdBy===session.member.id ? <Button title="Stop this repeating chore" secondary loading={action.busy} onPress={() => { void action.submit(`/chore-series/${c.repeat!.id}/stop`,{}).then(saved => { if (saved) { setRemoving(undefined); setFeedback('Repeat stopped. Current and completed chores stay in your list.'); } }); }} /> : null}</> : null}</View>;
-      }) : resource.data ? <Empty icon="chores" title={filter === 'done' ? 'Good things take a little effort' : 'Nothing on the list'} body={filter === 'done' ? 'Completed chores will appear here.' : 'Add a chore, pick a roommate, and share the work.'} /> : <Text style={styles.muted}>Couldn’t load chores. Pull down to retry.</Text>}
-    </View>
-    <Button title="Add a chore" disabled={!members.length} onPress={() => setAdding(true)} />
-    {switching ? <SwitchChoreTurn chore={switching} members={members} onClose={()=>setSwitching(null)} onSaved={async()=>{await resource.refresh();setFeedback('Turn switched. The usual schedule stays in place.');}} /> : null}
+  const mine = chores.filter(c => !c.completed && (c.assignedMemberIds.includes(session.member.id) || !c.assignedMemberIds.length));
+  const table = filter === 'all' || filter === 'mine';
+  const visible = (table ? chorePlanRows(chores).map(row => row.chore) : chores).filter(c => (filter === 'deleted' ? !!c.deletedAt : !c.deletedAt && (filter === 'done' ? c.completed : !table || filter !== 'mine' || c.regularMemberIds.includes(session.member.id) || c.assignedMemberIds.includes(session.member.id) || !c.assignedMemberIds.length)) && (!search || `${c.title} ${c.description} ${[...c.regularMemberIds, ...c.assignedMemberIds].map(id => members.find(m => m.id === id)?.displayName).join(' ')}`.toLowerCase().includes(search.toLowerCase())));
+  const groups = filter === 'deleted' || filter === 'done' ? [{ label: filter === 'deleted' ? 'Your deleted chores' : 'Completed chores', chores: visible }] : [
+    { label: 'Needs attention', chores: visible.filter(c => c.dueDate && c.dueDate < localDate()) },
+    { label: 'Due today', chores: visible.filter(c => c.dueDate === localDate()) },
+    { label: 'Coming up', chores: visible.filter(c => c.dueDate && c.dueDate > localDate()) },
+    { label: 'Anytime', chores: visible.filter(c => !c.dueDate) },
+  ];
+  const selectedChore = chores.find(c => c.id === selected);
+  return <Screen tabs refreshing={resource.loading} onRefresh={() => { void resource.refresh(); }} contentStyle={{ gap: 19 }}>
+    <View style={styles.row}><View style={styles.fill}><Text style={styles.eyebrow}>{session.apartment.name}</Text><Text accessibilityRole="header" style={[styles.title, { fontSize: 29, marginTop: 7 }]}>Our chore plan</Text><Text style={[styles.muted, { marginTop: 5 }]}>Share the jobs. Take turns fairly.</Text></View><IconButton icon="search" label={searching ? 'Hide search' : 'Search chores'} onPress={() => { setSearching(!searching); setSearch(''); }} /></View>
+    {filter !== 'deleted' ? <View style={[styles.card, { backgroundColor: '#EFF2FF', padding: 17 }]}><View style={styles.row}><Icon name="home" /><Text style={[styles.label, styles.fill]}>A home you care for together</Text><Text style={styles.label}>{resource.data ? `${completed}/${chores.length}` : '—'}</Text></View><Progress value={completed} total={chores.length || 1} label="Completed apartment chores" /><Text style={styles.muted}>{resource.data ? `${mine.length} ${mine.length === 1 ? 'chore is' : 'chores are'} waiting for you.` : 'Loading your apartment plan…'}</Text></View> : <Text style={styles.notice}>Only chores you created appear here. Restore any of them with their original history.</Text>}
+    <View style={styles.row}><View style={styles.fill}><Button title="+ Add chores" disabled={!members.length || !!pending.entries.length} onPress={() => setAdding(true)} /></View><IconButton icon={filter === 'deleted' ? 'back' : 'restore'} label={filter === 'deleted' ? 'Back to chore board' : 'Recently deleted chores'} onPress={() => { setFilter(filter === 'deleted' ? 'all' : 'deleted'); setSelected(undefined); }} /></View>
+    <Button title="✦ Suggest a chore plan with AI" secondary disabled={!members.length || !!pending.entries.length} onPress={() => setPlanning(true)} />
+    {filter !== 'deleted' ? <><View style={[styles.row, { gap: 7 }]}>{[['all', 'Household'], ['mine', 'My chores'], ['done', 'Done']].map(([value, label]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: filter === value }} onPress={() => setFilter(value)} style={[styles.chip, { flex: 1, alignItems: 'center', paddingHorizontal: 7 }, filter === value && { backgroundColor: colors.green, borderColor: colors.green }]}><Text style={[styles.chipText, filter === value && { color: 'white' }]}>{label}</Text></Pressable>)}</View><Pressable accessibilityRole="button" onPress={() => setFilter(filter === 'turns' ? 'all' : 'turns')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: colors.primary, fontWeight: '700' }}>{filter === 'turns' ? '‹ Back to household table' : 'View every turn & unfinished history ›'}</Text></Pressable></> : null}
+    {searching ? <Field label="Search chores or roommates" placeholder="Kitchen, bathroom, Alex…" value={search} onChangeText={setSearch} /> : null}
+    {resource.error || membersError || pending.error ? <View style={styles.card}><Text style={styles.error} accessibilityRole="alert">{resource.error || membersError || pending.error}</Text><Button title="Refresh chores" secondary onPress={() => { void resource.refresh(); }} /></View> : null}
+    {pending.entries.length ? <View style={styles.card}><Text style={styles.section}>Confirm an unfinished save</Text><Text style={styles.muted}>These requests can be retried safely without adding them twice.</Text>{pending.entries.map(entry => <Button key={entry.id} title={`Confirm ${entry.label.toLowerCase()}`} loading={pending.busy === entry.id} disabled={!!pending.busy} onPress={() => { void pending.retry(entry); }} />)}</View> : null}
+    {!resource.data && resource.loading ? <ActivityIndicator color={colors.green} /> : null}
+    {table && visible.length ? <ChoreTable chores={chores.filter(c => visible.some(row => (row.repeat?.id ?? row.id) === (c.repeat?.id ?? c.id)))} members={members} onOpen={setSelected} /> : null}
+    {!table ? groups.filter(group => group.chores.length).map(group => <View key={group.label} style={{ gap: 11 }}><View style={styles.row}><Text style={[styles.section, styles.fill]}>{group.label}</Text><Text style={styles.muted}>{group.chores.length}</Text></View>{group.chores.map(chore => <ChoreCard key={chore.id} chore={chore} members={members} memberId={session.member.id} onPress={() => setSelected(chore.id)} />)}</View>) : null}
+    {resource.data && !visible.length ? <View style={styles.card}><Empty icon={filter === 'done' ? 'check' : filter === 'deleted' ? 'restore' : 'chores'} title={search ? 'No matching chores' : filter === 'deleted' ? 'No deleted chores' : filter === 'done' ? 'Your teamwork will show here' : filter === 'mine' ? 'You’re all caught up' : chores.length ? 'All chores are done' : 'Make your first chore plan'} body={search ? 'Try a different chore or roommate name.' : filter === 'deleted' ? 'Chores you delete can be restored here.' : filter === 'done' ? 'Mark a chore done to share the update with your roommates.' : filter === 'mine' ? 'There are no pending chores assigned to you.' : chores.length ? 'Your completed chores are in Done. Add another whenever you need one.' : 'Start with the kitchen, bathroom, or taking out the trash.'} /></View> : null}
+    {filter !== 'deleted' ? <ChoreScoreboard /> : null}
+    <Text style={[styles.muted, { textAlign: 'center' }]}>Open a chore to mark it done, leave a comment, or send a gentle reminder.</Text>
+    {planning ? <AiChorePlanner members={members} onManual={() => { setPlanning(false); setAdding(true); }} onClose={() => setPlanning(false)} onSaved={() => resource.refresh()} /> : null}
     {adding ? <AddChores members={members} onClose={() => setAdding(false)} onSaved={() => resource.refresh()} /> : null}
+    {selectedChore ? <ChoreDetail chore={selectedChore} members={members} onClose={() => setSelected(undefined)} onSaved={() => resource.refresh()} /> : null}
   </Screen>;
 }

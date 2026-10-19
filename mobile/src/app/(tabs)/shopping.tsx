@@ -1,257 +1,88 @@
-import { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Icon } from '../../components/icon';
-import { colors, Header, IconButton, Screen } from '../../components/ui';
+import { useState } from 'react';
+import { PhotoAttachment } from '../../components/photo-attachment';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Avatar, Button, colors, Empty, Field, Header, IconButton, Screen, Sheet, styles } from '../../components/ui';
 import { useSession } from '../../context/session';
 import { useMembers } from '../../hooks/use-members';
-import { useShopping } from '../../hooks/use-shopping';
-import { ShoppingItem } from '../../lib/api';
+import { useResource, useFormAction } from '../../hooks/use-resource';
+import { useDraft } from '../../hooks/use-draft';
+import { usePendingActions } from '../../hooks/use-pending-actions';
+import type { ShoppingItem } from '../../lib/api';
+import { writeLocal } from '../../lib/draft-storage';
 
-type Filter = 'pending' | 'purchased' | 'all';
-const quickPicks = ['Milk', 'Bread', 'Eggs'];
-const green = colors.green;
-
-export default function Shopping() {
-  const { session } = useSession();
-  const { members } = useMembers();
-  const { items, loading, loaded, error, busy, refresh, add, purchase, remove } = useShopping();
-  const input = useRef<TextInput>(null);
-  const [name, setName] = useState('');
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter>('pending');
-  const [formError, setFormError] = useState('');
-  const [removing, setRemoving] = useState<string>();
-  const [feedback, setFeedback] = useState('');
-  const activeFilter = items.length ? filter : 'pending';
-  const pending = items.filter(item => !item.purchased);
-  const purchased = items.filter(item => item.purchased);
-  const availablePicks = quickPicks.filter(pick => !pending.some(item => item.name.toLowerCase() === pick.toLowerCase()));
-  const filtered = activeFilter === 'pending' ? pending : activeFilter === 'purchased' ? purchased : [...pending, ...purchased];
-  const visible = filtered.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const memberNames = new Map(members.map(member => [member.id, member.displayName]));
-  const filterTitle = activeFilter === 'pending' ? 'To buy' : activeFilter === 'purchased' ? 'Purchased' : 'All items';
-
-  async function submit() {
-    const value = name.trim();
-    if (!value || value.length > 120) {
-      setFormError('Enter an item name between 1 and 120 characters.');
-      return;
-    }
-    setFormError('');
-    if (await add(value)) {
-      setName('');
-      setQuery('');
-      setFilter('pending');
-      setFeedback(`${value} added to your list.`);
-    }
-  }
-
-  async function toggle(item: ShoppingItem) {
-    if (await purchase(item)) setFeedback(`${item.name} ${item.purchased ? 'moved to To buy' : 'marked as purchased'}.`);
-  }
-
-  async function confirmRemove(item: ShoppingItem) {
-    if (await remove(item.id)) {
-      setRemoving(undefined);
-      setFeedback(`${item.name} removed.`);
-    }
-  }
-
-  function itemRow(item: ShoppingItem) {
-    const author = item.createdBy === session?.member.id ? 'you' : memberNames.get(item.createdBy) ?? 'a roommate';
-    return <View key={item.id} style={s.itemWrap}>
-      <View style={s.row}>
-        <Pressable style={({ pressed }) => [s.item, pressed && s.pressed]} accessibilityRole="checkbox"
-          accessibilityState={{ checked: item.purchased, disabled: !!busy }}
-          accessibilityLabel={`Mark ${item.name} as ${item.purchased ? 'needed' : 'purchased'}`}
-          disabled={!!busy} onPress={() => { void toggle(item); }}>
-          <View style={[s.checkbox, item.purchased && s.checked]}>
-            {busy === item.id ? <ActivityIndicator color={item.purchased ? 'white' : green} size="small" />
-              : item.purchased ? <Icon name="check" size={17} color="white" /> : null}
-          </View>
-          <View style={s.fill}>
-            <Text style={[s.itemName, item.purchased && s.purchased]}>{item.name}</Text>
-            <Text style={s.itemMeta}>Added by {author}</Text>
-          </View>
-        </Pressable>
-        <Pressable style={({ pressed }) => [s.deleteButton, pressed && s.pressed]} accessibilityRole="button"
-          accessibilityLabel={`Remove ${item.name}`} disabled={!!busy} onPress={() => setRemoving(item.id)}>
-          <Icon name="trash" size={19} color="#657269" />
-        </Pressable>
-      </View>
-      {removing === item.id ? <View style={s.confirm}>
-        <Text style={s.confirmText}>Remove “{item.name}” from the shared list?</Text>
-        <View style={s.confirmActions}>
-          <Pressable style={s.cancelButton} accessibilityRole="button" accessibilityLabel="Cancel"
-            disabled={!!busy} onPress={() => setRemoving(undefined)}><Text style={s.cancelText}>Keep item</Text></Pressable>
-          <Pressable style={s.confirmButton} accessibilityRole="button" accessibilityLabel="Confirm remove"
-            disabled={!!busy} onPress={() => { void confirmRemove(item); }}><Text style={s.confirmButtonText}>Remove</Text></Pressable>
-        </View>
-      </View> : null}
-    </View>;
-  }
-
-  function emptyList() {
-    const searching = !!query.trim();
-    const allPurchased = activeFilter === 'pending' && purchased.length > 0;
-    return <View style={s.empty}>
-      <View style={s.emptyIcon}><Icon name={searching ? 'search' : allPurchased ? 'check' : 'shopping'} size={30} /></View>
-      <Text style={s.emptyTitle}>{searching ? 'No matching items' : allPurchased ? 'Everything is picked up' : activeFilter === 'purchased' ? 'Nothing purchased yet' : 'Start your shared list'}</Text>
-      <Text style={s.emptyBody}>{searching ? 'Try another name or clear your search.' : allPurchased ? 'Your household is stocked. Need something else? Add it above.' : activeFilter === 'purchased' ? 'Items you check off will appear here. You can move them back anytime.' : 'Add something above, or choose a quick pick. Everyone in your apartment can help.'}</Text>
-      {searching || allPurchased ? <Pressable style={s.emptyAction} accessibilityRole="button"
-        onPress={() => { if (searching) setQuery(''); else setFilter('purchased'); }}>
-        <Text style={s.link}>{searching ? 'Clear search' : 'View purchased items'}</Text>
-      </Pressable> : !items.length ? <Pressable style={s.emptyAction} accessibilityRole="button"
-        onPress={() => input.current?.focus()}><Text style={s.link}>Add your first item</Text></Pressable> : null}
-    </View>;
-  }
-
-  if (!session) return null;
-  return <Screen tabs contentStyle={s.content} refreshing={loading} onRefresh={() => { void refresh(); }}>
-    <Header title="Shopping" apartment={session.apartment.name} subtitle="One list. No more ‘did you get milk?’" right={<IconButton icon="refresh" label="Refresh list" disabled={!!busy || loading} onPress={() => { void refresh(); }} />} />
-
-    <View style={s.summary}>
-      <View style={s.summaryTop}>
-        <View style={s.fill}>
-          <Text style={s.summaryTitle}>{loaded ? items.length ? pending.length ? `${pending.length} ${pending.length === 1 ? 'item' : 'items'} to pick up` : 'All done. Nice teamwork!' : 'What’s missing at home?' : loading ? 'Getting your list…' : 'Your shared shopping list'}</Text>
-          <Text style={s.summaryBody}>{loaded && items.length ? `${purchased.length} of ${items.length} ${items.length === 1 ? 'item' : 'items'} purchased` : 'One list for you and your roommates.'}</Text>
-        </View>
-        <View style={s.bag}><Icon name="shopping" size={30} color="#E2ECDC" /></View>
-      </View>
-      {loaded && items.length ? <View style={s.progressTrack} accessibilityRole="progressbar"
-        accessibilityLabel="Shopping progress" accessibilityValue={{ min: 0, max: items.length, now: purchased.length }}>
-        <View style={[s.progressFill, { width: `${purchased.length / items.length * 100}%` }]} />
-      </View> : null}
-    </View>
-
-    <View style={s.addCard}>
-      <Text style={s.cardTitle}>Add to the list</Text>
-      <View style={s.addRow}>
-        <TextInput ref={input} style={s.input} accessibilityLabel="Item name" placeholder="What do you need?"
-          placeholderTextColor="#747F76" value={name} maxLength={120} editable={!busy} returnKeyType="done"
-          onChangeText={value => { setName(value); setFormError(''); setFeedback(''); }} onSubmitEditing={() => { void submit(); }} />
-        <Pressable style={({ pressed }) => [s.addButton, (!name.trim() || !!busy) && s.disabled, pressed && s.pressed]}
-          accessibilityRole="button" accessibilityLabel="Add item" disabled={!!busy || !name.trim()}
-          onPress={() => { void submit(); }}>
-          {busy === 'add' ? <ActivityIndicator color="white" /> : <><Icon name="plus" color="white" size={18} /><Text style={s.addText}>Add</Text></>}
-        </Pressable>
-      </View>
-      {availablePicks.length ? <View style={s.quickPicks}>
-        <Text style={s.quickLabel}>Try:</Text>
-        {availablePicks.map(pick => <Pressable key={pick} style={({ pressed }) => [s.chip, pressed && s.pressed]}
-          accessibilityRole="button" accessibilityLabel={`Use ${pick}`} disabled={!!busy}
-          onPress={() => { setName(pick); setFormError(''); setFeedback(''); input.current?.focus(); }}>
-          <Icon name="plus" size={13} /><Text style={s.chipText}>{pick}</Text>
-        </Pressable>)}
-      </View> : null}
-      {formError ? <Text style={s.error} accessibilityRole="alert">{formError}</Text> : null}
-      {feedback ? <Text style={s.feedback} accessibilityLiveRegion="polite">{feedback}</Text> : null}
-    </View>
-
-    {error ? <View style={s.errorBox}>
-      <Text style={s.error} accessibilityRole="alert">{error}</Text>
-      <Pressable style={s.emptyAction} accessibilityRole="button" disabled={!!busy || loading}
-        onPress={() => { void refresh(); }}><Text style={s.link}>Try refreshing</Text></Pressable>
-    </View> : null}
-
-    {loaded && items.length ? <>
-      <View style={s.filters}>
-        {([
-          ['pending', 'To buy', pending.length], ['purchased', 'Purchased', purchased.length], ['all', 'All', items.length],
-        ] as const).map(([value, label, count]) => <Pressable key={value} style={[s.filter, filter === value && s.selectedFilter]}
-          accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: filter === value }}
-          onPress={() => { setFilter(value); setRemoving(undefined); }}>
-          <Text style={[s.filterText, filter === value && s.selectedFilterText]}>{label}</Text>
-          <Text style={[s.filterCount, filter === value && s.selectedFilterText]}>{count}</Text>
-        </Pressable>)}
-      </View>
-      <View style={s.searchBar}>
-        <Icon name="search" size={18} color="#747F76" />
-        <TextInput style={s.searchInput} accessibilityLabel="Search shopping list" placeholder="Find an item"
-          placeholderTextColor="#747F76" value={query} onChangeText={setQuery} maxLength={120} autoCorrect={false} />
-        {query ? <Pressable style={s.clearSearch} accessibilityRole="button" accessibilityLabel="Clear search"
-          onPress={() => setQuery('')}><Icon name="close" size={16} color="#657269" /></Pressable> : null}
-      </View>
-    </> : null}
-
-    <View style={s.listCard}>
-      <View style={s.listHeading}>
-        <Text style={s.cardTitle}>{filterTitle}</Text>
-        {loaded ? <View style={s.countBadge}><Text style={s.countText}>{visible.length}</Text></View> : null}
-      </View>
-      {loading && !loaded ? <View style={s.empty}><ActivityIndicator color={green} /><Text style={s.emptyBody}>Loading your shared list…</Text></View>
-        : loaded ? visible.length ? visible.map(itemRow) : emptyList()
-          : <View style={s.empty}><Text style={s.emptyBody}>Your list couldn’t load. Try refreshing above.</Text></View>}
-      {loaded && visible.length ? <Text style={s.listHint}>{activeFilter === 'purchased' ? 'Tap a checked item to move it back to To buy.' : 'Tap an item’s checkbox when you pick it up.'}</Text> : null}
-    </View>
+type ShoppingList={id:string;name:string;tag:string;isDefault:boolean;createdBy:string;version:number};
+type ShoppingFeed={items:ShoppingItem[];lists:ShoppingList[];suggestions:string[]};
+export default function Shopping(){
+  const {session}=useSession();
+  const {members}=useMembers();
+  const resource=useResource<ShoppingFeed>('/shopping');
+  const [listId,setListId]=useState('');
+  const [filter,setFilter]=useState('pending');
+  const [query,setQuery]=useState('');
+  const [sort,setSort]=useState('custom');
+  const [adding,setAdding]=useState<string|null>(null);
+  const [editing,setEditing]=useState<ShoppingItem|null>(null);
+  const [photo,setPhoto]=useState<ShoppingItem|null>(null);
+  const [removing,setRemoving]=useState<ShoppingItem|null>(null);
+  const [listForm,setListForm]=useState<ShoppingList|'new'|null>(null);
+  const action=useFormAction(async()=>{await resource.refresh();setRemoving(null);});
+  const pending=usePendingActions(async entry=>{
+    if(session && entry.path==='/shopping'){const body=entry.options.body as {listId?:string};await writeLocal(`roomie.draft.${session.member.id}.shopping-item-${body.listId}`,null);}
+    await resource.refresh();
+  },'shopping');
+  if(!session)return null;
+  const lists=resource.data?.lists??[];
+  const selected=lists.find(l=>l.id===listId)??lists[0];
+  const items=(resource.data?.items??[]).filter(i=>i.listId===selected?.id);
+  const visible=items.filter(i=>(filter==='all' || (filter==='purchased'?i.purchased:!i.purchased)) && `${i.name} ${i.quantity} ${i.notes}`.toLowerCase().includes(query.trim().toLowerCase())).sort((a,b)=>sort==='name'?a.name.localeCompare(b.name):sort==='newest'?b.createdAt.localeCompare(a.createdAt):a.sortOrder-b.sortOrder || a.id.localeCompare(b.id));
+  const available=(resource.data?.suggestions.length?resource.data.suggestions:['Milk','Bread','Eggs']).filter(name=>!items.some(i=>!i.purchased && i.name.toLowerCase()===name.toLowerCase())).slice(0,5);
+  const busy=action.busy || !!pending.busy;
+  return <Screen tabs refreshing={resource.loading} onRefresh={()=>{void resource.refresh();}}>
+    <Header apartment={session.apartment.name} title="Shopping" subtitle="The right things. In the right list." right={<IconButton icon="plus" label="Create shopping list" disabled={busy || !!pending.entries.length} onPress={()=>setListForm('new')}/>}/>
+    <View style={styles.chips}>{lists.map(list=><Pressable key={list.id} accessibilityRole="button" accessibilityState={{selected:selected?.id===list.id}} onPress={()=>setListId(list.id)} style={[styles.chip,selected?.id===list.id && styles.selectedChip]}><Text style={styles.chipText}>{list.name}{list.tag?` · #${list.tag}`:''}</Text></Pressable>)}</View>
+    <View style={[styles.card,{backgroundColor:colors.peach}]}><View style={styles.row}><View style={styles.fill}><Text style={styles.section}>{selected?.name??'Your shared lists'}</Text><Text style={styles.muted}>{items.filter(i=>!i.purchased).length} to buy · {items.filter(i=>i.purchased).length} purchased</Text></View>{selected?.createdBy===session.member.id?<IconButton icon="edit" label="Edit shopping list" onPress={()=>setListForm(selected)}/>:null}</View><Button title="+ Add an item" disabled={!selected || !!pending.entries.length} onPress={()=>setAdding('')}/></View>
+    {available.length?<View style={styles.chips}><Text style={[styles.muted,{paddingTop:12}]}>Quick picks:</Text>{available.map(name=><Pressable key={name} accessibilityRole="button" disabled={!selected || !!pending.entries.length} onPress={()=>setAdding(name)} style={styles.chip}><Text style={styles.chipText}>+ {name}</Text></Pressable>)}</View>:null}
+    <View style={styles.chips}>{[['pending','To buy'],['purchased','Purchased'],['all','All']].map(([value,label])=><Pressable key={value} accessibilityRole="button" accessibilityState={{selected:filter===value}} onPress={()=>setFilter(value)} style={[styles.chip,filter===value && styles.selectedChip]}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
+    <Field label="Search this list" value={query} onChangeText={setQuery} placeholder="Item, quantity or note…"/>
+    <View style={styles.chips}>{[['custom','My order'],['name','A–Z'],['newest','Newest']].map(([value,label])=><Pressable key={value} accessibilityRole="button" accessibilityState={{selected:sort===value}} onPress={()=>setSort(value)} style={[styles.chip,sort===value && styles.selectedChip]}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
+    {resource.error || action.error || pending.error?<Text style={styles.error} accessibilityRole="alert">{resource.error || action.error || pending.error}</Text>:null}
+    {pending.entries.map(entry=><Button key={entry.id} title={`Confirm ${entry.label}`} loading={pending.busy===entry.id} disabled={busy} onPress={()=>{void pending.retry(entry);}}/>)}
+    {resource.loading && !resource.data?<ActivityIndicator color={colors.primary}/>:null}
+    {visible.map(item=><View key={item.id} style={styles.card}><View style={styles.row}>
+      <Pressable accessibilityRole="checkbox" accessibilityLabel={`Mark ${item.name} as ${item.purchased?'needed':'purchased'}`} accessibilityState={{checked:item.purchased,disabled:busy}} disabled={busy} onPress={()=>{void action.submit(`/shopping/${item.id}`,{purchased:!item.purchased,expectedVersion:item.version},'PATCH');}} style={[styles.chip,{minWidth:44,alignItems:'center',backgroundColor:item.purchased?colors.lime:'white'}]}><Text style={{color:colors.primary,fontSize:20}}>{item.purchased?'✓':'○'}</Text></Pressable>
+      <View style={styles.fill}><Text style={[styles.section,item.purchased && {textDecorationLine:'line-through',color:colors.muted}]}>{item.name}</Text>{item.quantity?<Text style={styles.label}>{item.quantity}</Text>:null}</View><IconButton icon="edit" label={`Edit ${item.name}`} disabled={busy} onPress={()=>setEditing(item)}/><IconButton icon="trash" label={`Remove ${item.name}`} disabled={busy} onPress={()=>setRemoving(item)}/>
+    </View>{item.notes?<Text style={styles.body}>{item.notes}</Text>:null}<Button title={`Photo · ${item.name}`} secondary disabled={busy} onPress={()=>setPhoto(item)}/><View style={styles.row}><Avatar name={members.find(m=>m.id===item.createdBy)?.displayName??'Roommate'} id={item.createdBy} size={24}/><Text style={[styles.muted,styles.fill]}>Added by {members.find(m=>m.id===item.createdBy)?.displayName??'a roommate'}</Text>{sort==='custom'?['up','down'].map(direction=><Pressable key={direction} accessibilityRole="button" accessibilityLabel={`Move ${item.name} ${direction}`} disabled={busy || !!query.trim()} onPress={()=>{void action.submit(`/shopping/${item.id}/move`,{direction,expectedVersion:item.version});}} style={styles.chip}><Text style={styles.chipText}>{direction==='up'?'↑':'↓'}</Text></Pressable>):null}</View></View>)}
+    {resource.data && !visible.length?<View style={styles.card}><Empty icon="shopping" title={query?'No matching items':filter==='purchased'?'Nothing purchased yet':'Your list is clear'} body="Add an item, choose a quick pick, or open another list."/></View>:null}
+    {selected && (adding!==null || editing)?<ItemForm key={editing?.id??'new'} item={editing} initialName={adding??''} list={selected} lists={lists} onClose={()=>{setAdding(null);setEditing(null);}} onSaved={()=>resource.refresh()}/>:null}
+    {photo?<PhotoAttachment type="shopping" id={photo.id} title={photo.name} editable onClose={()=>setPhoto(null)}/>:null}
+    {listForm?<ListForm list={listForm==='new'?null:listForm} onClose={()=>setListForm(null)} onSaved={()=>resource.refresh()}/>:null}
+    {removing?<Sheet title="Remove this item?" busy={action.busy} onClose={()=>setRemoving(null)}><Text style={styles.body}>{removing.name}</Text><Button title="Confirm remove" loading={action.busy} onPress={()=>{void action.submit(`/shopping/${removing.id}`,{expectedVersion:removing.version},'DELETE');}}/><Button title="Keep item" secondary disabled={busy} onPress={()=>setRemoving(null)}/>{action.error?<Text style={styles.error}>{action.error}</Text>:null}</Sheet>:null}
   </Screen>;
 }
-
-const s = StyleSheet.create({
-  content: { paddingHorizontal: 22, paddingTop: 24, gap: 18, paddingBottom: 28 },
-  fill: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  apartment: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  apartmentName: { flexShrink: 1, color: green, fontSize: 12, fontWeight: '600' },
-  title: { color: '#182D21', fontSize: 30, fontWeight: '800', letterSpacing: -0.7 },
-  subtitle: { color: '#596A5E', fontSize: 13, lineHeight: 20, marginTop: 5 },
-  refresh: { backgroundColor: 'white', width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#DEE7DC' },
-  summary: { backgroundColor: colors.peach, borderRadius: 24, padding: 20, gap: 12 },
-  summaryTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  summaryTitle: { color: colors.ink, fontSize: 21, lineHeight: 27, fontWeight: '700' },
-  summaryBody: { color: colors.ink, fontSize: 13, lineHeight: 19, marginTop: 5 },
-  bag: { width: 44, height: 48, borderRadius: 14, backgroundColor: '#365F45', alignItems: 'center', justifyContent: 'center' },
-  progressTrack: { height: 6, borderRadius: 3, backgroundColor: '#E4C8B2', overflow: 'hidden' },
-  progressFill: { height: 6, borderRadius: 3, backgroundColor: green },
-  addCard: { backgroundColor: 'white', borderRadius: 18, padding: 14, gap: 10, borderWidth: 1, borderColor: '#E3E9E0' },
-  cardTitle: { color: '#23382A', fontSize: 17, fontWeight: '700' },
-  addRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  input: { flex: 1, minWidth: 0, minHeight: 50, borderWidth: 1, borderColor: '#D7E0D3', borderRadius: 12, paddingHorizontal: 13, paddingVertical: 12, fontSize: 15, color: '#23382A', backgroundColor: '#FAFCF9' },
-  addButton: { minHeight: 50, paddingHorizontal: 15, borderRadius: 12, backgroundColor: green, flexDirection: 'row', gap: 5, alignItems: 'center', justifyContent: 'center' },
-  addText: { color: 'white', fontSize: 14, fontWeight: '700' },
-  disabled: { opacity: 0.5 },
-  pressed: { opacity: 0.7 },
-  quickPicks: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' },
-  quickLabel: { color: '#637063', fontSize: 11, marginRight: 2 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, minHeight: 44, borderRadius: 22, backgroundColor: '#EFF4EC' },
-  chipText: { color: green, fontSize: 12, fontWeight: '600' },
-  feedback: { color: green, fontSize: 12, lineHeight: 18 },
-  error: { color: '#963A30', fontSize: 13, lineHeight: 20 },
-  errorBox: { padding: 14, gap: 3, borderRadius: 12, backgroundColor: '#FFF0ED' },
-  filters: { backgroundColor: '#EAEDE3', padding: 4, borderRadius: 14, flexDirection: 'row', gap: 3 },
-  filter: { flex: 1, minHeight: 44, paddingHorizontal: 5, borderRadius: 11, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 5 },
-  selectedFilter: { backgroundColor: 'white' },
-  filterText: { fontSize: 12, fontWeight: '600', color: '#586953' },
-  selectedFilterText: { color: green },
-  filterCount: { fontSize: 11, color: '#586953', fontWeight: '600' },
-  searchBar: { flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 4, borderRadius: 12, borderWidth: 1, borderColor: '#DDE5D9', backgroundColor: '#FAFCF9', gap: 9 },
-  searchInput: { flex: 1, minWidth: 0, minHeight: 46, color: '#23382A', fontSize: 14, paddingVertical: 11 },
-  clearSearch: { width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
-  listCard: { backgroundColor: 'white', borderRadius: 18, borderWidth: 1, borderColor: '#E3E9E0', overflow: 'hidden' },
-  listHeading: { paddingHorizontal: 16, paddingTop: 17, paddingBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  countBadge: { backgroundColor: '#EDF3E8', borderRadius: 7, paddingHorizontal: 7, paddingVertical: 3 },
-  countText: { color: green, fontSize: 11, fontWeight: '700' },
-  listHint: { paddingHorizontal: 16, paddingTop: 11, paddingBottom: 16, color: '#637063', fontSize: 12, lineHeight: 18 },
-  itemWrap: { borderTopWidth: 1, borderTopColor: '#EDF1E9' },
-  row: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 7, minHeight: 76 },
-  item: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 76, paddingVertical: 14 },
-  checkbox: { width: 26, height: 26, borderWidth: 1.6, borderColor: '#8CA484', borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  checked: { backgroundColor: green, borderColor: green },
-  itemName: { color: '#25372A', fontSize: 16, fontWeight: '600', lineHeight: 23 },
-  itemMeta: { color: '#637063', fontSize: 11, lineHeight: 16, marginTop: 3 },
-  purchased: { textDecorationLine: 'line-through', color: '#697767' },
-  deleteButton: { width: 44, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  confirm: { backgroundColor: '#FFF6F2', padding: 14, gap: 10 },
-  confirmText: { color: '#753E35', fontSize: 13, lineHeight: 20 },
-  confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
-  cancelButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 9, backgroundColor: 'white' },
-  cancelText: { color: '#435845', fontSize: 13, fontWeight: '600' },
-  confirmButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 17, borderRadius: 9, backgroundColor: '#A04335' },
-  confirmButtonText: { color: 'white', fontSize: 13, fontWeight: '600' },
-  empty: { alignItems: 'center', paddingHorizontal: 24, paddingTop: 24, paddingBottom: 28, gap: 10 },
-  emptyIcon: { width: 62, height: 62, borderRadius: 22, backgroundColor: '#F0F5EB', alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
-  emptyTitle: { fontSize: 17, fontWeight: '700', color: '#23382A', textAlign: 'center' },
-  emptyBody: { color: '#637063', fontSize: 13, lineHeight: 21, textAlign: 'center' },
-  emptyAction: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
-  link: { color: green, fontSize: 13, fontWeight: '700' },
-});
+function ItemForm({item,initialName,list,lists,onClose,onSaved}:{item:ShoppingItem|null;initialName:string;list:ShoppingList;lists:ShoppingList[];onClose:()=>void;onSaved:()=>Promise<void>}){
+  const draft=useDraft(item?`shopping-edit-${item.id}-${item.version}`:`shopping-item-${list.id}`,{name:item?.name??initialName,quantity:item?.quantity??'',notes:item?.notes??'',listId:item?.listId??list.id});
+  const [version]=useState(item?.version);
+  const action=useFormAction(async()=>{await onSaved();await draft.clear();onClose();},!item);
+  const change=(patch:Partial<typeof draft.value>)=>draft.setValue(value=>({...value,...patch}));
+  const disabled=!draft.ready || action.locked;
+  return <Sheet title={item?'Edit shopping item':'What does home need?'} busy={action.locked} onClose={onClose}>
+    <Field label="Item name" value={draft.value.name} onChangeText={name=>change({name})} placeholder="e.g. Milk" maxLength={120} editable={!disabled}/>
+    <Field label="Quantity (optional)" value={draft.value.quantity} onChangeText={quantity=>change({quantity})} placeholder="e.g. 2 bottles, 1 kg" maxLength={40} editable={!disabled}/>
+    <Field label="Notes (optional)" value={draft.value.notes} onChangeText={notes=>change({notes})} placeholder="e.g. Oat milk, unsweetened" multiline maxLength={500} editable={!disabled}/>
+    <Text style={styles.label}>Shopping list</Text><View style={styles.chips}>{lists.map(l=><Pressable key={l.id} accessibilityRole="button" accessibilityState={{selected:draft.value.listId===l.id}} disabled={disabled} onPress={()=>change({listId:l.id})} style={[styles.chip,draft.value.listId===l.id && styles.selectedChip]}><Text style={styles.chipText}>{l.name}</Text></Pressable>)}</View>
+    {draft.restored?<Text style={styles.notice}>Your unfinished item was restored.</Text>:null}
+    {action.error || draft.error?<Text style={styles.error}>{action.error || draft.error}</Text>:null}
+    <Button title={action.uncertain?'Confirm this same item':item?'Save changes':'Add item'} loading={action.busy} disabled={!draft.ready || (!action.uncertain && !draft.value.name.trim())} onPress={()=>{void action.submit(item?`/shopping/${item.id}/details`:'/shopping',{...draft.value,...(item?{expectedVersion:version}:{})},item?'PATCH':'POST');}}/>
+    <Button title="Discard item draft" secondary disabled={disabled} onPress={()=>{void draft.clear().then(onClose).catch(()=>action.setError('Could not clear this draft.'));}}/>
+  </Sheet>;
+}
+function ListForm({list,onClose,onSaved}:{list:ShoppingList|null;onClose:()=>void;onSaved:()=>Promise<void>}){
+  const [name,setName]=useState(list?.name??'');const [tag,setTag]=useState(list?.tag??'');const [removing,setRemoving]=useState(false);
+  const action=useFormAction(async()=>{await onSaved();onClose();},!list);
+  return <Sheet title={list?'Edit shopping list':'New shopping list'} busy={action.locked} onClose={onClose}>
+    <Field label="List name" value={name} onChangeText={setName} placeholder="e.g. Groceries or Hardware store" maxLength={80} editable={!action.locked}/>
+    <Field label="Tag (optional)" value={tag} onChangeText={setTag} placeholder="e.g. weekly" maxLength={30} editable={!action.locked}/>
+    {action.error?<Text style={styles.error}>{action.error}</Text>:null}<Button title={action.uncertain?'Confirm this same list':list?'Save list':'Create list'} loading={action.busy} disabled={!action.uncertain && !name.trim()} onPress={()=>{void action.submit(list?`/shopping-lists/${list.id}`:'/shopping-lists',{name,tag,...(list?{expectedVersion:list.version}:{})},list?'PATCH':'POST');}}/>
+    {list && !list.isDefault?removing?<><Text style={styles.notice}>Move or remove all items before deleting this list.</Text><Button title="Confirm delete list" secondary disabled={action.locked} onPress={()=>{void action.submit(`/shopping-lists/${list.id}`,{expectedVersion:list.version},'DELETE');}}/></>:<Button title="Delete list" secondary disabled={action.locked} onPress={()=>setRemoving(true)}/>:null}
+  </Sheet>;
+}

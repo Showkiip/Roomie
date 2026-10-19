@@ -91,7 +91,9 @@ describe('shared shopping with PostgreSQL', { concurrency: false }, () => {
     assert.equal((await request('/shopping')).body.items[0].purchased, true);
     // Repeated explicit updates are idempotent; they do not toggle unexpectedly.
     assert.equal((await request(`/shopping/${item.id}`, { body: { purchased: true }, method: 'PATCH' })).body.item.purchased, true);
-    assert.equal((await request(`/shopping/${item.id}`, { body: { purchased: false }, method: 'PATCH' })).body.item.purchased, false);
+    const restored = await request(`/shopping/${item.id}`, { body: { purchased: false }, method: 'PATCH' });
+    assert.equal(restored.body.item.purchased, false);
+    item = restored.body.item;
   });
 
   it('denies updates/removals of another apartment and unknown items', async () => {
@@ -106,7 +108,7 @@ describe('shared shopping with PostgreSQL', { concurrency: false }, () => {
 
   it('keeps existing apartments and items through repeated migrations and API restart', async () => {
     await migrate(pool);
-    assert.equal((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count, '4');
+    assert.equal((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count, '10');
     await close();
     await listen();
     assert.deepEqual((await request('/shopping', { token: roommate.token })).body.items, [item]);
