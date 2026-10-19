@@ -271,3 +271,7 @@ no separate teammate API or database is needed.
 See [Hostinger and APK setup](docs/HOSTINGER_AND_APK.md) for the production upload
 package and standalone APK build. Remote teammates need a deployed HTTPS backend
 and PostgreSQL database; the normal local emulator APK contacts your computer.
+
+For a signed iPhone app, see [iPhone and TestFlight setup](docs/IOS_TESTING.md).
+On the development Mac, open `scripts/start-ios-testflight.command` to complete
+Apple signing and start the cloud build and submission.
