@@ -1,5 +1,8 @@
-
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -56,6 +59,32 @@ type Expense = {
   createdAt: string;
 };
 
+type ReceiptClaim = {
+  id: string;
+  memberId: string;
+  member: Member;
+};
+
+type ReceiptItem = {
+  id: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+  claims: ReceiptClaim[];
+};
+
+type Receipt = {
+  id: string;
+  store: string | null;
+  currency: string;
+  total: number;
+  status: string;
+  createdAt: string;
+  uploader: Member;
+  items: ReceiptItem[];
+};
+
 type MoneyData = {
   apartment: {
     id: string;
@@ -65,6 +94,7 @@ type MoneyData = {
   members: Member[];
   expenses: Expense[];
   contributionRequests: ContributionRequest[];
+  receipts: Receipt[];
 };
 
 type SplitType = 'EQUAL' | 'CUSTOM';
@@ -177,9 +207,11 @@ export default function MoneyScreen() {
     }
   }, [code, memberId, paidById]);
 
-  useEffect(() => {
-    loadMoney();
-  }, [loadMoney]);
+  useFocusEffect(
+  useCallback(() => {
+    loadMoney(false);
+  }, [loadMoney]),
+);
 
   function updateCustomShare(id: string, value: string) {
     setCustomShares((previous) => ({ ...previous, [id]: value }));
@@ -269,6 +301,68 @@ export default function MoneyScreen() {
       setSaving(false);
     }
   }
+
+  
+async function deleteReceipt(receiptId: string) {
+  Alert.alert(
+    'Delete receipt?',
+    'This will permanently delete the receipt, its products, and all roommate claims. This cannot be undone.',
+    [
+      {
+        text: 'Cancel',
+        style: 'cancel',
+      },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setSaving(true);
+
+          try {
+            const response = await fetch(
+              `${API_URL}/api/receipts/${encodeURIComponent(receiptId)}`,
+              {
+                method: 'DELETE',
+                headers: {
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  apartmentCode: code,
+                  memberId,
+                }),
+              },
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+              throw new Error(
+                result.error || 'Could not delete receipt.',
+              );
+            }
+
+            await loadMoney(false);
+
+            Alert.alert(
+              'Receipt deleted',
+              'The receipt and its claims have been removed.',
+            );
+          } catch (error) {
+            Alert.alert(
+              'Could not delete receipt',
+              error instanceof Error
+                ? error.message
+                : 'Please try again.',
+            );
+          } finally {
+            setSaving(false);
+          }
+        },
+      },
+    ],
+  );
+}
+
 
   async function submitContributionRequest() {
     if (!requestTitle.trim() || !targetAmount.trim()) {
@@ -376,7 +470,41 @@ export default function MoneyScreen() {
   }
 
   const totalExpenses =
-    data?.expenses.reduce((sum, expense) => sum + expense.amount, 0) ?? 0;
+  (data?.expenses ?? []).reduce(
+    (sum, expense) => sum + Number(expense.amount),
+    0,
+  ) +
+  (data?.receipts ?? []).reduce(
+    (sum, receipt) =>
+      sum +
+      (receipt.currency === 'EUR' ? Number(receipt.total) : 0),
+    0,
+  );
+
+const myExpenses =
+  (data?.expenses ?? []).reduce((sum, expense) => {
+    const myShare = expense.shares
+      .filter((share) => share.memberId === memberId)
+      .reduce((shareSum, share) => shareSum + Number(share.amount), 0);
+
+    return sum + myShare;
+  }, 0) +
+  (data?.receipts ?? []).reduce((receiptSum, receipt) => {
+    if (receipt.currency !== 'EUR') return receiptSum;
+
+    const myReceiptShare = receipt.items.reduce((itemSum, item) => {
+      const claimCount = item.claims.length;
+      const claimedByMe = item.claims.some(
+        (claim) => claim.memberId === memberId,
+      );
+
+      if (!claimedByMe || claimCount === 0) return itemSum;
+
+      return itemSum + Number(item.totalPrice) / claimCount;
+    }, 0);
+
+    return receiptSum + myReceiptShare;
+  }, 0);
 
   const totalRemaining =
     data?.contributionRequests.reduce(
@@ -446,28 +574,42 @@ export default function MoneyScreen() {
           {data?.apartment.name || apartmentName || 'Your apartment'} · Hi, {memberName || 'roommate'}
         </Text>
 
-        <View style={styles.summaryCard}>
-          <Text style={styles.summaryLabel}>Total recorded expenses</Text>
-          <Text style={styles.summaryAmount}>
-            {formatCurrency(totalExpenses)}
-          </Text>
-          <View style={styles.summaryDivider} />
-          <View style={styles.summaryBottom}>
-            <View>
-              <Text style={styles.smallSummaryLabel}>Roommates</Text>
-              <Text style={styles.smallSummaryValue}>
-                {data?.members.length ?? 0}
-              </Text>
-            </View>
-            <View>
-              <Text style={styles.smallSummaryLabel}>Contribution target left</Text>
-              <Text style={styles.smallSummaryValue}>
-                {formatCurrency(totalRemaining)}
-              </Text>
-            </View>
-          </View>
-        </View>
+        
+<View style={styles.summaryCard}>
+  <Text style={styles.summaryLabel}>
+    Total apartment expenses
+  </Text>
+  <Text style={styles.summaryAmount}>
+    {formatCurrency(totalExpenses)}
+  </Text>
 
+  <View style={styles.summaryDivider} />
+
+  <Text style={styles.summaryLabel}>Your expenses</Text>
+  <Text style={styles.summaryAmount}>
+    {formatCurrency(myExpenses)}
+  </Text>
+
+  <View style={styles.summaryDivider} />
+
+  <View style={styles.summaryBottom}>
+    <View>
+      <Text style={styles.smallSummaryLabel}>Roommates</Text>
+      <Text style={styles.smallSummaryValue}>
+        {data?.members.length ?? 0}
+      </Text>
+    </View>
+
+    <View>
+      <Text style={styles.smallSummaryLabel}>
+        Contribution target left
+      </Text>
+      <Text style={styles.smallSummaryValue}>
+        {formatCurrency(totalRemaining)}
+      </Text>
+    </View>
+  </View>
+</View>
         <View style={styles.tabs}>
           <Pressable
             style={[styles.tab, activeTab === 'expenses' && styles.activeTab]}
@@ -642,50 +784,230 @@ export default function MoneyScreen() {
                 </Pressable>
               </View>
             )}
+            <Text style={styles.sectionHeading}>Smart Receipt Claims</Text>
 
-            <Text style={styles.sectionHeading}>Previous expenses</Text>
+{data?.receipts?.length ? (
+  data.receipts.map((receipt) => (
+    <View key={receipt.id} style={styles.listCard}>
+      <View style={styles.expenseHeader}>
+        <View style={styles.flex}>
+          <Text style={styles.expenseTitle}>
+            🧾 {receipt.store || 'Receipt'}
+          </Text>
+          <Text style={styles.muted}>
+            Uploaded by {receipt.uploader?.name || 'Roommate'}
+          </Text>
+          <Text style={styles.muted}>
+            {receipt.createdAt
+              ? new Date(receipt.createdAt).toLocaleDateString()
+              : ''}
+          </Text>
+        </View>
 
-            {data?.expenses.length ? (
-              data.expenses.map((expense) => (
-                <View key={expense.id} style={styles.listCard}>
-                  <View style={styles.expenseHeader}>
-                    <View style={styles.flex}>
-                      <Text style={styles.expenseTitle}>{expense.title}</Text>
-                      <Text style={styles.muted}>
-                        Paid by {expense.paidBy?.name || 'Unknown'}
-                      </Text>
-                    </View>
-                    <Text style={styles.expenseAmount}>
-                      {formatCurrency(expense.amount)}
-                    </Text>
-                  </View>
+        <Text style={styles.expenseAmount}>
+          {receipt.currency === 'EUR' ? '€' : `${receipt.currency} `}
+          {Number(receipt.total).toFixed(2)}
+        </Text>
+      </View>
 
-                  <View style={styles.badge}>
-                    <Text style={styles.badgeText}>
-                      {expense.splitType === 'EQUAL' ? 'Equal split' : 'Custom split'}
-                    </Text>
-                  </View>
+      <View style={styles.badge}>
+        <Text style={styles.badgeText}>
+          {receipt.status === 'OPEN' ? 'Claims open' : 'Finalized'}
+        </Text>
+      </View>
 
-                  {expense.shares.map((share) => (
-                    <View key={share.id} style={styles.shareResultRow}>
-                      <Text style={styles.shareResultName}>
-                        {share.member?.name || 'Roommate'}
-                      </Text>
-                      <Text style={styles.shareResultAmount}>
-                        {formatCurrency(share.amount)}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              ))
-            ) : (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>No expenses yet</Text>
+      {receipt.items.map((item) => {
+        const claimedAmount =
+          item.claims.length > 0
+            ? Number(item.totalPrice) / item.claims.length
+            : 0;
+
+        return (
+          <View key={item.id} style={styles.receiptItem}>
+            <View style={styles.expenseHeader}>
+              <View style={styles.flex}>
+                <Text style={styles.shareName}>{item.name}</Text>
                 <Text style={styles.muted}>
-                  Add your first expense to start tracking apartment spending.
+                  Qty: {Number(item.quantity)}
+                  {' · '}
+                  {receipt.currency === 'EUR' ? '€' : `${receipt.currency} `}
+                  {Number(item.totalPrice).toFixed(2)}
                 </Text>
               </View>
+
+              {item.claims.length > 0 && (
+                <Text style={styles.shareResultAmount}>
+                  {receipt.currency === 'EUR' ? '€' : `${receipt.currency} `}
+                  {claimedAmount.toFixed(2)} each
+                </Text>
+              )}
+            </View>
+
+            {item.claims.length > 0 ? (
+              <View style={styles.claimedPeople}>
+                <Text style={styles.muted}>Claimed by:</Text>
+                {item.claims.map((claim) => (
+                  <Text key={claim.id} style={styles.claimedPerson}>
+                    ✓ {claim.member?.name || 'Roommate'}
+                    {claim.memberId === memberId ? ' (You)' : ''}
+                  </Text>
+                ))}
+              </View>
+            ) : (
+              <Text style={styles.unclaimedText}>Not claimed yet</Text>
             )}
+          </View>
+        );
+      })}
+
+      
+<Pressable
+  style={styles.secondaryButton}
+  onPress={() => router.push(`/receipt/${receipt.id}` as never)}
+>
+  <Text style={styles.secondaryButtonText}>
+    View receipt and edit claims
+  </Text>
+</Pressable>
+
+{receipt.uploader?.id === memberId && receipt.status === 'OPEN' && (
+  <Pressable
+    style={styles.deleteReceiptButton}
+    disabled={saving}
+    onPress={() => deleteReceipt(receipt.id)}
+  >
+    <Text style={styles.deleteReceiptButtonText}>
+      🗑 Delete receipt
+    </Text>
+  </Pressable>
+)}
+
+    </View>
+  ))
+) : (
+  <View style={styles.emptyCard}>
+    <Text style={styles.emptyTitle}>No saved receipts yet</Text>
+    <Text style={styles.muted}>
+      Scan and save a receipt to see its products and roommate claims here.
+    </Text>
+  </View>
+)}
+            
+
+            
+<Text style={styles.sectionHeading}>Previous expenses</Text>
+
+{/* Regular expenses */}
+{(data?.expenses ?? []).map((expense) => (
+  <View key={`expense-${expense.id}`} style={styles.listCard}>
+    <View style={styles.expenseHeader}>
+      <View style={styles.flex}>
+        <Text style={styles.expenseTitle}>{expense.title}</Text>
+        <Text style={styles.muted}>
+          Paid by {expense.paidBy?.name || 'Unknown'}
+        </Text>
+        <Text style={styles.muted}>
+          {expense.createdAt
+            ? new Date(expense.createdAt).toLocaleDateString()
+            : ''}
+        </Text>
+      </View>
+
+      <Text style={styles.expenseAmount}>
+        {formatCurrency(expense.amount)}
+      </Text>
+    </View>
+
+    <View style={styles.badge}>
+      <Text style={styles.badgeText}>
+        {expense.splitType === 'EQUAL'
+          ? 'Equal split'
+          : 'Custom split'}
+      </Text>
+    </View>
+
+    {expense.shares.map((share) => (
+      <View key={share.id} style={styles.shareResultRow}>
+        <Text style={styles.shareResultName}>
+          {share.member?.name || 'Roommate'}
+        </Text>
+        <Text style={styles.shareResultAmount}>
+          {formatCurrency(Number(share.amount))}
+        </Text>
+      </View>
+    ))}
+  </View>
+))}
+
+{/* Receipt history summaries */}
+{(data?.receipts ?? []).map((receipt) => {
+  const claimedItems = receipt.items.filter(
+    (item) => item.claims.length > 0,
+  );
+
+  const claimantIds = new Set(
+    claimedItems.flatMap((item) =>
+      item.claims.map((claim) => claim.memberId),
+    ),
+  );
+
+  const claimedItemCount = claimedItems.length;
+  const claimantCount = claimantIds.size;
+
+  return (
+    <View
+      key={`receipt-${receipt.id}`}
+      style={styles.listCard}
+    >
+      <View style={styles.expenseHeader}>
+        <View style={styles.flex}>
+          <Text style={styles.expenseTitle}>
+            🧾 {receipt.store || 'Receipt'}
+          </Text>
+
+          <Text style={styles.muted}>
+            Uploaded by {receipt.uploader?.name || 'Roommate'}
+          </Text>
+
+          <Text style={styles.muted}>
+            {receipt.createdAt
+              ? new Date(receipt.createdAt).toLocaleDateString()
+              : ''}
+          </Text>
+        </View>
+
+        <Text style={styles.expenseAmount}>
+          {receipt.currency === 'EUR' ? '€' : `${receipt.currency} `}
+          {Number(receipt.total).toFixed(2)}
+        </Text>
+      </View>
+
+      <View style={styles.badge}>
+        <Text style={styles.badgeText}>Receipt summary</Text>
+      </View>
+
+      <Text style={styles.muted}>
+        {claimedItemCount} claimed{' '}
+        {claimedItemCount === 1 ? 'item' : 'items'} by{' '}
+        {claimantCount}{' '}
+        {claimantCount === 1 ? 'roommate' : 'roommates'}
+      </Text>
+    </View>
+  );
+})}
+
+{/* Empty state */}
+{(data?.expenses.length ?? 0) === 0 &&
+  (data?.receipts.length ?? 0) === 0 && (
+    <View style={styles.emptyCard}>
+      <Text style={styles.emptyTitle}>No expenses yet</Text>
+      <Text style={styles.muted}>
+        Add an expense or upload a receipt to start tracking
+        apartment spending.
+      </Text>
+    </View>
+  )}
+
           </>
         ) : (
           <>
@@ -1216,4 +1538,49 @@ logoutButtonText: {
     fontSize: 12,
     marginTop: 20,
   },
+
+  receiptItem: {
+  borderTopWidth: 1,
+  borderTopColor: '#EEF0F5',
+  paddingTop: 12,
+  paddingBottom: 10,
+  marginTop: 8,
+},
+
+claimedPeople: {
+  marginTop: 8,
+  gap: 4,
+},
+
+claimedPerson: {
+  color: '#16805D',
+  fontSize: 12,
+  fontWeight: '600',
+  marginTop: 3,
+},
+
+unclaimedText: {
+  color: '#B7791F',
+  fontSize: 12,
+  fontWeight: '600',
+  marginTop: 8,
+},
+
+
+deleteReceiptButton: {
+  marginTop: 10,
+  padding: 13,
+  borderRadius: 12,
+  alignItems: 'center',
+  backgroundColor: '#FEF2F2',
+  borderWidth: 1,
+  borderColor: '#FECACA',
+},
+
+deleteReceiptButtonText: {
+  color: '#B91C1C',
+  fontSize: 13,
+  fontWeight: '800',
+},
+
 });

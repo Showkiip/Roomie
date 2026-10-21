@@ -220,6 +220,26 @@ app.get("/api/apartments/:code/money", async (req, res) => {
             },
           },
         },
+        receipts: {
+  orderBy: { createdAt: "desc" },
+  include: {
+    uploader: {
+      select: { id: true, name: true },
+    },
+    items: {
+      orderBy: { createdAt: "asc" },
+      include: {
+        claims: {
+          include: {
+            member: {
+              select: { id: true, name: true },
+            },
+          },
+        },
+      },
+    },
+  },
+},
       },
     });
 
@@ -287,6 +307,16 @@ app.get("/api/apartments/:code/money", async (req, res) => {
         };
       }
     );
+    const receipts = apartment.receipts.map((receipt) => ({
+  ...receipt,
+  total: Number(receipt.total),
+  items: receipt.items.map((item) => ({
+    ...item,
+    quantity: Number(item.quantity),
+    unitPrice: Number(item.unitPrice),
+    totalPrice: Number(item.totalPrice),
+  })),
+}));
 
     res.json({
       apartment: {
@@ -297,6 +327,7 @@ app.get("/api/apartments/:code/money", async (req, res) => {
       members: apartment.members,
       expenses,
       contributionRequests,
+      receipts,
     });
   } catch (error) {
     return errorResponse(res, error, "Could not load Money dashboard.");
@@ -1204,6 +1235,282 @@ app.get("/api/receipts/:id", async (req, res) => {
     return res.status(500).json({ error: "Could not load receipt." });
   }
 });
+
+
+app.delete("/api/receipts/:id", async (req, res) => {
+  try {
+    const { apartmentCode, memberId } = req.body;
+
+    if (!apartmentCode || !memberId) {
+      return res.status(400).json({
+        error: "Apartment code and member ID are required.",
+      });
+    }
+
+    const receipt = await prisma.receipt.findUnique({
+      where: { id: req.params.id },
+      include: {
+        apartment: {
+          select: {
+            code: true,
+            members: {
+              select: { id: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!receipt) {
+      return res.status(404).json({
+        error: "Receipt not found.",
+      });
+    }
+
+    if (
+      receipt.apartment.code !==
+      String(apartmentCode).trim().toUpperCase()
+    ) {
+      return res.status(403).json({
+        error: "This receipt belongs to another apartment.",
+      });
+    }
+
+    const isMember = receipt.apartment.members.some(
+      (member) => member.id === memberId
+    );
+
+    if (!isMember) {
+      return res.status(403).json({
+        error: "You are not a member of this apartment.",
+      });
+    }
+
+    if (receipt.uploaderId !== memberId) {
+      return res.status(403).json({
+        error: "Only the person who uploaded this receipt can delete it.",
+      });
+    }
+
+    if (receipt.status !== "OPEN") {
+      return res.status(409).json({
+        error: "Only receipts with open claims can be deleted.",
+      });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.receiptClaim.deleteMany({
+        where: {
+          receiptItem: {
+            receiptId: receipt.id,
+          },
+        },
+      });
+
+      await tx.receiptItem.deleteMany({
+        where: {
+          receiptId: receipt.id,
+        },
+      });
+
+      await tx.receipt.delete({
+        where: { id: receipt.id },
+      });
+    });
+
+    return res.json({
+      success: true,
+      message: "Receipt and its claims deleted successfully.",
+    });
+  } catch (error) {
+    console.error("Delete receipt error:", error);
+
+    return res.status(500).json({
+      error: "Could not delete receipt.",
+    });
+  }
+});
+
+
+
+// ========================================
+// SHARED SHOPPING LIST API
+// ========================================
+
+// Get all shopping items for an apartment
+app.get("/api/apartments/:code/shopping", async (req, res) => {
+  try {
+    const apartment = await prisma.apartment.findUnique({
+      where: { code: req.params.code.trim().toUpperCase() },
+      include: {
+        shoppingItems: {
+          include: {
+            addedBy: { select: { id: true, name: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        },
+      },
+    });
+
+    if (!apartment) {
+      return res.status(404).json({ error: "Apartment not found." });
+    }
+
+    return res.json({
+      apartmentId: apartment.id,
+      apartmentName: apartment.name,
+      items: apartment.shoppingItems,
+    });
+  } catch (error) {
+    console.error("Get shopping list error:", error);
+    return res.status(500).json({ error: "Could not load shopping list." });
+  }
+});
+
+// Add a new shopping item
+app.post("/api/apartments/:code/shopping", async (req, res) => {
+  try {
+    const { name, quantity, memberId } = req.body;
+
+    if (!name?.trim() || !memberId) {
+      return res.status(400).json({
+        error: "Product name and member ID are required.",
+      });
+    }
+
+    const apartment = await prisma.apartment.findUnique({
+      where: { code: req.params.code.trim().toUpperCase() },
+      include: { members: { select: { id: true } } },
+    });
+
+    if (!apartment) {
+      return res.status(404).json({ error: "Apartment not found." });
+    }
+
+    if (!apartment.members.some((member) => member.id === memberId)) {
+      return res.status(403).json({
+        error: "You are not a member of this apartment.",
+      });
+    }
+
+    const item = await prisma.shoppingItem.create({
+      data: {
+        name: name.trim(),
+        quantity: String(quantity || "1").trim(),
+        apartmentId: apartment.id,
+        addedById: memberId,
+      },
+    });
+
+    return res.status(201).json(item);
+  } catch (error) {
+    console.error("Add shopping item error:", error);
+    return res.status(500).json({ error: "Could not add shopping item." });
+  }
+});
+
+// Update product name, quantity, or purchased status
+app.patch("/api/apartments/:code/shopping/:itemId", async (req, res) => {
+  try {
+    const { memberId, name, quantity, isPurchased } = req.body;
+
+    const apartment = await prisma.apartment.findUnique({
+      where: { code: req.params.code.trim().toUpperCase() },
+      include: { members: { select: { id: true } } },
+    });
+
+    if (!apartment) {
+      return res.status(404).json({ error: "Apartment not found." });
+    }
+
+    if (!apartment.members.some((member) => member.id === memberId)) {
+      return res.status(403).json({ error: "Not an apartment member." });
+    }
+
+    const existingItem = await prisma.shoppingItem.findFirst({
+      where: {
+        id: req.params.itemId,
+        apartmentId: apartment.id,
+      },
+    });
+
+    if (!existingItem) {
+      return res.status(404).json({ error: "Shopping item not found." });
+    }
+
+    const updates = {};
+
+    if (name !== undefined) {
+      if (typeof name !== "string" || !name.trim()) {
+        return res.status(400).json({ error: "Invalid product name." });
+      }
+      updates.name = name.trim();
+    }
+
+    if (quantity !== undefined) {
+      updates.quantity = String(quantity).trim();
+    }
+
+    if (isPurchased !== undefined) {
+      if (typeof isPurchased !== "boolean") {
+        return res.status(400).json({ error: "Invalid purchased status." });
+      }
+
+      updates.isPurchased = isPurchased;
+      updates.purchasedAt = isPurchased ? new Date() : null;
+      updates.matchedReceiptItemId = null;
+    }
+
+    const item = await prisma.shoppingItem.update({
+      where: { id: existingItem.id },
+      data: updates,
+    });
+
+    return res.json(item);
+  } catch (error) {
+    console.error("Update shopping item error:", error);
+    return res.status(500).json({ error: "Could not update shopping item." });
+  }
+});
+
+// Delete a shopping item
+app.delete("/api/apartments/:code/shopping/:itemId", async (req, res) => {
+  try {
+    const { memberId } = req.body;
+
+    const apartment = await prisma.apartment.findUnique({
+      where: { code: req.params.code.trim().toUpperCase() },
+      include: { members: { select: { id: true } } },
+    });
+
+    if (!apartment) {
+      return res.status(404).json({ error: "Apartment not found." });
+    }
+
+    if (!apartment.members.some((member) => member.id === memberId)) {
+      return res.status(403).json({ error: "Not an apartment member." });
+    }
+
+    const result = await prisma.shoppingItem.deleteMany({
+      where: {
+        id: req.params.itemId,
+        apartmentId: apartment.id,
+      },
+    });
+
+    if (result.count === 0) {
+      return res.status(404).json({ error: "Shopping item not found." });
+    }
+
+    return res.json({ success: true, message: "Shopping item deleted." });
+  } catch (error) {
+    console.error("Delete shopping item error:", error);
+    return res.status(500).json({ error: "Could not delete shopping item." });
+  }
+});
+
+
+
 
 
 

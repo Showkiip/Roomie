@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { fetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
+import { loadSession } from '../session';
 
 type ReceiptItem = {
   name: string;
@@ -36,6 +37,8 @@ export default function ReceiptScreen() {
   const [loading, setLoading] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const [receiptCurrency, setReceiptCurrency] = useState('Unknown');
+  const [saving, setSaving] = useState(false);
+  const [savedReceiptId, setSavedReceiptId] = useState<string | null>(null);
 
   async function takePhoto() {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -57,6 +60,7 @@ export default function ReceiptScreen() {
     if (!result.canceled && result.assets[0]) {
       setImageUri(result.assets[0].uri);
       setReceipt(null);
+      setSavedReceiptId(null);
     }
   }
 
@@ -70,6 +74,7 @@ export default function ReceiptScreen() {
     if (!result.canceled && result.assets[0]) {
       setImageUri(result.assets[0].uri);
       setReceipt(null);
+      setSavedReceiptId(null);
     }
   }
 
@@ -154,6 +159,137 @@ Alert.alert(
   }
 }
 
+async function saveReceipt() {
+  if (!receipt) {
+    Alert.alert('No receipt', 'Scan a receipt first.');
+    return;
+  }
+
+  if (savedReceiptId) {
+    Alert.alert('Already saved', 'This receipt has already been saved.');
+    return;
+  }
+
+  if (
+    receipt.total == null ||
+    !Number.isFinite(receipt.total) ||
+    receipt.total <= 0 ||
+    receipt.items.length === 0
+  ) {
+    Alert.alert(
+      'Check receipt',
+      'The receipt total or product list is invalid.'
+    );
+    return;
+  }
+
+  const invalidItem = receipt.items.some(
+    (item) =>
+      !item.name.trim() ||
+      item.quantity == null ||
+      !Number.isFinite(item.quantity) ||
+      item.quantity <= 0 ||
+      item.unitPrice == null ||
+      !Number.isFinite(item.unitPrice) ||
+      item.unitPrice < 0 ||
+      item.totalPrice == null ||
+      !Number.isFinite(item.totalPrice) ||
+      item.totalPrice < 0
+  );
+
+  if (invalidItem) {
+    Alert.alert(
+      'Check products',
+      'One or more products have missing or invalid prices or quantities. Please scan the receipt again.'
+    );
+    return;
+  }
+
+  const session = await loadSession();
+
+  if (!session?.code || !session.memberId) {
+    Alert.alert(
+      'Session not found',
+      'Please return to Roomie and log in to your apartment again.'
+    );
+    return;
+  }
+
+  setSaving(true);
+
+  try {
+    const response = await fetch(
+      'http://10.134.15.165:3000/api/receipts',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          apartmentCode: session.code,
+          uploaderId: session.memberId,
+          store: receipt.store,
+          currency: receipt.currency,
+          total: receipt.total,
+          items: receipt.items.map((item) => ({
+            name: item.name,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            totalPrice: item.totalPrice,
+          })),
+        }),
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || 'Could not save the receipt.');
+    }
+
+    const newReceiptId = data.receipt?.id;
+
+    if (!newReceiptId) {
+      throw new Error(
+        'The server did not return a receipt ID. Check the database before trying again.'
+      );
+    }
+
+    setSavedReceiptId(newReceiptId);
+
+    Alert.alert(
+  'Receipt saved!',
+  `${receipt.store} — ${receipt.total.toFixed(2)} ${receipt.currency}\n\nYour receipt and ${receipt.items.length} products are now saved.`,
+  [
+    {
+      text: 'View Items',
+      onPress: () => {
+        console.log('Opening receipt details:', newReceiptId);
+        router.push({
+         pathname: '/receipt/[id]',
+         params: { id: String(newReceiptId) },
+        });
+      },
+    },
+    {
+      text: 'Stay Here',
+      style: 'cancel',
+    },
+  ]
+);
+  } catch (error) {
+    console.error('Save receipt error:', error);
+
+    Alert.alert(
+      'Save failed',
+      error instanceof Error ? error.message : 'Please try again.'
+    );
+  } finally {
+    setSaving(false);
+  }
+}
+
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.container}>
@@ -206,6 +342,7 @@ Alert.alert(
       onPress={() => {
         setImageUri(null);
         setReceipt(null);
+        setSavedReceiptId(null);
       }}
       disabled={loading}
     >
@@ -292,6 +429,24 @@ Alert.alert(
   </View>
 )}
 
+{receipt && (
+  <Pressable
+    style={[
+      styles.processButton,
+      (saving || savedReceiptId !== null) && { opacity: 0.6 },
+    ]}
+    onPress={saveReceipt}
+    disabled={saving || savedReceiptId !== null}
+  >
+    {saving ? (
+      <ActivityIndicator color="#FFFFFF" />
+    ) : (
+      <Text style={styles.processButtonText}>
+        {savedReceiptId ? 'Receipt Saved ✓' : 'Save Receipt'}
+      </Text>
+    )}
+  </Pressable>
+)}
         <View style={styles.infoCard}>
           <Text style={styles.infoTitle}>What happens next?</Text>
           <Text style={styles.infoText}>

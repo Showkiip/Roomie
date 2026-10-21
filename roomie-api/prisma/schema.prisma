@@ -26,6 +26,7 @@ model Apartment {
   receipts             Receipt[]
   expenses             Expense[]
   contributionRequests ContributionRequest[]
+  shoppingItems        ShoppingItem[]
 }
 
 model Member {
@@ -40,6 +41,7 @@ model Member {
   expenseShares               ExpenseShare[]
   contributionRequestsCreated ContributionRequest[] @relation("ContributionCreator")
   contributions               Contribution[]
+  shoppingItemsAdded          ShoppingItem[]
 
   @@index([apartmentId])
 }
@@ -156,4 +158,26 @@ model ReceiptClaim {
 
   @@unique([receiptItemId, memberId])
   @@index([memberId])
+}
+
+model ShoppingItem {
+  id          String   @id @default(cuid())
+  name        String
+  quantity    String   @default("1")
+  isPurchased Boolean  @default(false)
+
+  apartmentId String
+  apartment   Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+
+  addedById   String
+  addedBy     Member @relation(fields: [addedById], references: [id], onDelete: Restrict)
+
+  matchedReceiptItemId String?
+  purchasedAt          DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([apartmentId, isPurchased])
+  @@index([addedById])
 }
