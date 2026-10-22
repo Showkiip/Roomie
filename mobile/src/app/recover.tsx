@@ -1,6 +1,6 @@
 import { Redirect, router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Text } from 'react-native';
 import { Button, Field, Header, LoadingScreen, Screen, styles } from '../components/ui';
 import { InviteScanner } from '../components/invite-scanner';
 import { useSession } from '../context/session';
@@ -52,14 +52,12 @@ export default function Recover() {
   if(session)return <Redirect href="/(tabs)/dashboard" />;
   if(restoreError)return <Redirect href="/" />;
   return <Screen>
-    <Pressable accessibilityRole="button" accessibilityLabel="Back" disabled={busy} onPress={() => router.canGoBack() ? router.back() : router.replace('/')} style={{minHeight:44,justifyContent:'center'}}><Text style={styles.label}>‹ Back</Text></Pressable>
-    <Header title="Still you. New phone." subtitle="Bring your roommate profile and balance with you." />
-    <Text style={styles.body}>Use the private recovery key you saved from your profile. Your apartment invitation code is for joining as a new roommate.</Text>
-    <Text style={styles.notice}>Recovery keeps your existing name, chores, and balance, and signs out your other devices. The key can be used once; save a new one after recovery.</Text>
+    <Header title="Recover profile" onBack={() => router.canGoBack() ? router.back() : router.replace('/')} backDisabled={busy} />
+    <Text style={styles.muted}>Use your private recovery key. Other devices will be signed out.</Text>
     <Field label="Private recovery key" placeholder="ROOMIE-…" value={key} onChangeText={setKey} autoCapitalize="none" autoCorrect={false} maxLength={60} editable={ready && !busy && !uncertain} />
-    <Button title="Scan my recovery QR code" secondary disabled={!ready || busy || uncertain} onPress={() => setScanning(true)} />
+    <Button title="Scan recovery QR" secondary disabled={!ready || busy || uncertain} onPress={() => setScanning(true)} />
     {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-    <Button title={uncertain ? 'Retry profile recovery' : 'Restore my profile'} disabled={!ready || !key.trim()} loading={busy} onPress={() => {void recover();}} />
+    <Button title={uncertain ? 'Retry profile recovery' : 'Recover profile'} disabled={!ready || !key.trim()} loading={busy} onPress={() => {void recover();}} />
     {scanning ? <InviteScanner recovery onClose={() => setScanning(false)} onCode={code => {setKey(code);setScanning(false);}} /> : null}
   </Screen>;
 }

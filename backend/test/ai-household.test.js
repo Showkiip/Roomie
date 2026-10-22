@@ -22,7 +22,7 @@ describe('AI-assisted household workflows',{concurrency:false},()=>{
  before(async()=>{await admin.query(`CREATE SCHEMA ${schema}`);await migrate(pool);});
  beforeEach(async()=>{
   context=null;providerError=false;proposal=null;
-  server=createApp(pool,{maxAttempts:1000,today:()=> '2026-10-19',chorePlanner:async value=>{context=value;if(providerError)throw Error('Provider secret must stay private');return proposal??{summary:'A weekly kitchen plan for review.',tasks:[{title:'Clean kitchen',steps:['Wipe counters.','Clean the sink.'],assignedKeys:[value.members[0].key],dueDate:'2026-10-19',repeat:'weekly'}]};}}).listen(0,'127.0.0.1');
+  server=createApp(pool,{maxAttempts:1000,today:()=> '2026-10-19',receiptReader:async(_image,currency)=>({currency,totalMinor:9001,items:[{name:'Party food',amountMinor:9001}]}),chorePlanner:async value=>{context=value;if(providerError)throw Error('Provider secret must stay private');return proposal??{summary:'A weekly kitchen plan for review.',tasks:[{title:'Clean kitchen',steps:['Wipe counters.','Clean the sink.'],assignedKeys:[value.members[0].key],dueDate:'2026-10-19',repeat:'weekly'}]};}}).listen(0,'127.0.0.1');
   await new Promise(resolve=>server.once('listening',resolve));base=`http://127.0.0.1:${server.address().port}`;
   alex=(await post('/apartments',{apartmentName:'AI home',displayName:'Alex'})).body;
   sam=(await post('/apartments/join',{displayName:'Sam',inviteCode:alex.apartment.inviteCode})).body;
@@ -88,6 +88,30 @@ describe('AI-assisted household workflows',{concurrency:false},()=>{
   const result=await post('/receipts/quick-split',receipt({memberIds:[sam.member.id,lee.member.id]}));
   assert.equal(result.status,201);assert.equal(result.body.shares.length,2);assert.ok(!result.body.shares.some(s=>s.memberId===alex.member.id));
   const money=(await request('/money')).body;assert.equal(money.balances.find(b=>b.memberId===alex.member.id).balanceMinor,100);
+ });
+ it('automatically splits a scanned party receipt three ways in a five-person household, once',async()=>{
+  const absent=[];
+  for(const displayName of ['Jules','Robin'])absent.push((await post('/apartments/join',{displayName,inviteCode:alex.apartment.inviteCode})).body);
+  const scanned=await post('/receipts/scan',{image:'data:image/jpeg;base64,YQ=='});
+  assert.equal(scanned.status,200);assert.equal(await count('expenses'),0);
+  const body=receipt({requestId:randomUUID(),description:'Friday party',items:scanned.body.items,printedTotalMinor:scanned.body.totalMinor,automatic:true});
+  const replies=await Promise.all([post('/receipts/quick-split',body),post('/receipts/quick-split',body)]);
+  assert.ok(replies.every(r=>r.status===201));assert.deepEqual(replies[0].body,replies[1].body);
+  const shares=equalShares(9001,body.memberIds);
+  assert.deepEqual(replies[0].body.shares,shares);assert.equal(await count('expenses'),1);assert.equal(await count('receipts'),1);
+  for(const roommate of [alex,sam,lee,...absent]){
+   const money=(await request('/money',{token:roommate.token})).body;
+   assert.deepEqual(money.expenses[0].shares.sort((a,b)=>a.memberId.localeCompare(b.memberId)),shares);
+   const own=money.balances.find(b=>b.memberId===roommate.member.id).balanceMinor;
+   const share=shares.find(s=>s.memberId===roommate.member.id)?.amountMinor??0;
+   assert.equal(own,roommate.member.id===alex.member.id?9001-share:share ? -share : 0);
+  }
+  assert.equal((await request('/receipts')).body.receipts.length,0);
+ });
+ it('requires a readable matching printed total for automatic saves and permits manual corrections',async()=>{
+  for(const printedTotalMinor of [null,undefined,99,0,-1])assert.equal((await post('/receipts/quick-split',receipt({automatic:true,printedTotalMinor}))).status,400);
+  assert.equal(await count('expenses'),0);assert.equal(await count('receipts'),0);
+  assert.equal((await post('/receipts/quick-split',receipt({automatic:false,printedTotalMinor:null}))).status,201);
  });
  it('shares noticeboard posts only within the apartment and enforces author controls',async()=>{
   const saved=await post('/noticeboard',{body:'Recycling is collected on Friday.'});assert.equal(saved.status,201);

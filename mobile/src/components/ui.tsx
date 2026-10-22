@@ -1,36 +1,36 @@
-import React from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle, type TextInputProps } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle, type TextInputProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from './icon';
 import type { Member } from '../lib/api';
 
-export const colors = { primary: '#405AE6', navy: '#17243F', ink: '#17243F', green: '#405AE6', muted: '#626D83', cream: '#F5F6FA', line: '#DFE4EE', lime: '#E4E9FF', peach: '#FFE4D3', lilac: '#EDE9FA', white: '#FFFFFF' };
+export const colors = { primary: '#405AE6', navy: '#17243F', ink: '#17243F', green: '#405AE6', muted: '#697489', cream: '#F6F7FB', line: '#E5E9F2', lime: '#EEF1FF', peach: '#FFF0E4', lilac: '#F0ECFC', white: '#FFFFFF' };
 
 export const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.cream },
   fill: { flex: 1 },
-  content: { padding: 22, paddingTop: 24, gap: 20, paddingBottom: 30, width: '100%', maxWidth: 600, alignSelf: 'center' },
-  brand: { fontSize: 30, fontWeight: '800', color: colors.ink, letterSpacing: -1.2 },
+  content: { padding: 20, paddingTop: 22, gap: 18, paddingBottom: 32, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  brand: { fontSize: 28, fontWeight: '800', color: colors.ink, letterSpacing: -1 },
   title: { fontSize: 23, fontWeight: '700', color: colors.ink, letterSpacing: -0.5 },
   subtitle: { fontSize: 16, color: '#626D83', lineHeight: 24 },
   body: { fontSize: 16, lineHeight: 25, color: '#34415C' },
   label: { fontSize: 14, fontWeight: '600', color: '#34415C' },
   muted: { color: '#697489', fontSize: 13, lineHeight: 20 },
-  card: { backgroundColor: 'white', borderRadius: 17, padding: 18, gap: 14, borderWidth: 1, borderColor: colors.line },
-  input: { borderWidth: 1, borderColor: '#CDD5E4', borderRadius: 12, padding: 14, fontSize: 16, color: '#405AE6', backgroundColor: '#FFFFFF' },
-  button: { backgroundColor: colors.green, padding: 16, borderRadius: 13, alignItems: 'center', minHeight: 52, justifyContent: 'center' },
+  card: { backgroundColor: 'white', borderRadius: 22, padding: 18, gap: 14, borderWidth: 1, borderColor: colors.line },
+  input: { borderWidth: 1, borderColor: colors.line, borderRadius: 14, minHeight: 54, paddingHorizontal: 15, paddingVertical: 14, fontSize: 16, color: colors.ink, backgroundColor: '#FFFFFF' },
+  button: { backgroundColor: colors.green, paddingHorizontal: 18, paddingVertical: 15, borderRadius: 16, alignItems: 'center', minHeight: 52, justifyContent: 'center', flexDirection: 'row', gap: 10 },
   secondary: { backgroundColor: colors.lime },
-  disabled: { opacity: 0.6 },
+  disabled: { opacity: 0.45 },
   buttonText: { color: 'white', fontWeight: '700', fontSize: 15 },
   secondaryText: { color: '#405AE6' },
   error: { backgroundColor: '#FFF0ED', borderRadius: 10, padding: 12, color: '#9E3329', lineHeight: 22 },
   notice: { backgroundColor: colors.lime, borderRadius: 12, padding: 12, color: colors.ink, lineHeight: 22 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 1.5, color: colors.muted, textTransform: 'uppercase' },
+  eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 1.1, color: colors.muted, textTransform: 'uppercase' },
   section: { fontSize: 18, fontWeight: '700', color: colors.ink, letterSpacing: -0.3 },
   rule: { height: 1, backgroundColor: colors.line },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: '#F0F3F9', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
+  chip: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: '#FFFFFF', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
   selectedChip: { backgroundColor: colors.lime, borderColor: '#9EADF5' },
   chipText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
   number: { fontSize: 36, fontWeight: '800', color: colors.ink, letterSpacing: -1.2 },
@@ -45,7 +45,7 @@ export function Screen({ children, tabs = false, refreshing = false, onRefresh, 
 }) {
   return <SafeAreaView style={styles.safe} edges={tabs ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}>
     <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[styles.content, contentStyle]} keyboardShouldPersistTaps="handled"
+      <ScrollView showsVerticalScrollIndicator={false} keyboardDismissMode="on-drag" contentContainerStyle={[styles.content, contentStyle]} keyboardShouldPersistTaps="handled"
         refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#405AE6" /> : undefined}>
         {children}
       </ScrollView>
@@ -61,15 +61,16 @@ export function Button({ title, onPress, loading = false, secondary = false, dis
   disabled?: boolean;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={title}
-    disabled={loading || disabled} style={[styles.button, secondary && styles.secondary, (loading || disabled) && styles.disabled]}
-    onPress={onPress}>
-    {loading ? <ActivityIndicator color={secondary ? '#405AE6' : 'white'} /> :
-      <Text style={[styles.buttonText, secondary && styles.secondaryText]}>{title}</Text>}
+    accessibilityState={{ disabled: loading || disabled, busy: loading }}
+    disabled={loading || disabled} style={({ pressed }) => [styles.button, secondary && styles.secondary, (loading || disabled) && styles.disabled, pressed && !loading && !disabled && { opacity: 0.85, transform: [{ scale: 0.99 }] }]}
+    onPress={() => { Keyboard.dismiss(); onPress(); }}>
+    {loading ? <ActivityIndicator size="small" color={secondary ? colors.primary : 'white'} /> : null}
+    <Text style={[styles.buttonText, secondary && styles.secondaryText, { flexShrink: 1, textAlign: 'center' }]}>{title}</Text>
   </Pressable>;
 }
 
 export function LoadingScreen() {
-  return <Screen><View style={styles.card}><ActivityIndicator color="#405AE6" /><Text style={styles.body}>Opening your apartment…</Text></View></Screen>;
+  return <Screen><View style={styles.card}><ActivityIndicator color="#405AE6" /><Text style={styles.body}>Loading…</Text></View></Screen>;
 }
 
 export function Avatar({ name, id = name, size = 38 }: { name: string; id?: string; size?: number }) {
@@ -79,27 +80,43 @@ export function Avatar({ name, id = name, size = 38 }: { name: string; id?: stri
   </View>;
 }
 
-export function Header({ title, subtitle, apartment, right }: { title: string; subtitle?: string; apartment?: string; right?: React.ReactNode }) {
+export function Header({ title, subtitle, apartment, right, onBack, backDisabled = false }: { title: string; subtitle?: string; apartment?: string; right?: React.ReactNode; onBack?: () => void; backDisabled?: boolean }) {
   return <View style={styles.row}>
+    {onBack ? <IconButton icon="back" label="Back" disabled={backDisabled} onPress={onBack} /> : null}
     <View style={styles.fill}>
-      {apartment ? <Text style={[styles.eyebrow, { marginBottom: 9 }]} numberOfLines={1}>{apartment}</Text> : null}
+      {apartment ? <Text style={[styles.eyebrow, { marginBottom: 5 }]} numberOfLines={1}>{apartment}</Text> : null}
       <Text accessibilityRole="header" style={styles.brand}>{title}</Text>
-      {subtitle ? <Text style={[styles.muted, { marginTop: 5 }]}>{subtitle}</Text> : null}
+      {subtitle ? <Text style={[styles.muted, { marginTop: 4 }]}>{subtitle}</Text> : null}
     </View>{right}
   </View>;
 }
 
 export function IconButton({ icon, label, onPress, disabled = false }: { icon: React.ComponentProps<typeof Icon>['name']; label: string; onPress: () => void; disabled?: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={() => { Keyboard.dismiss(); onPress(); }}
     style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 })}>
     <Icon name={icon} color={colors.green} />
   </Pressable>;
 }
 
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+export function Field({ label, error, hint, onFocus, onBlur, style, inputRef, ...props }: TextInputProps & { label: string; error?: string; hint?: string; inputRef?: React.Ref<TextInput> }) {
+  const [focused, setFocused] = useState(false);
   return <View style={{ gap: 7 }}><Text style={styles.label}>{label}</Text>
-    <TextInput placeholderTextColor="#7E879A" accessibilityLabel={label} style={styles.input} {...props} />
+    <TextInput ref={inputRef} placeholderTextColor="#939BAD" accessibilityLabel={label} selectionColor={colors.primary}
+      returnKeyType={props.multiline ? 'default' : 'done'}
+      onFocus={event => { setFocused(true); onFocus?.(event); }}
+      onBlur={event => { setFocused(false); onBlur?.(event); }}
+      {...props} style={[styles.input, props.multiline && { minHeight: 100, textAlignVertical: 'top' }, props.editable === false && { backgroundColor: '#F0F2F7' }, focused && { borderColor: colors.primary, backgroundColor: '#FAFBFF' }, error && { borderColor: '#C94F4F' }, style]} />
+    {error ? <Text style={{ color: '#A23C3C', fontSize: 12 }} accessibilityRole="alert">{error}</Text> : hint ? <Text style={styles.muted}>{hint}</Text> : null}
   </View>;
+}
+
+export function ActionCard({ title, detail, icon, onPress, disabled = false, tint = colors.lime }: { title: string; detail?: string; icon: React.ComponentProps<typeof Icon>['name']; onPress: () => void; disabled?: boolean; tint?: string }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled} onPress={() => { Keyboard.dismiss(); onPress(); }}
+    style={({ pressed }) => [styles.card, styles.row, { gap: 14, padding: 16 }, pressed && { borderColor: colors.primary, backgroundColor: '#FAFBFF' }, disabled && styles.disabled]}>
+    <View style={{ width: 46, height: 46, borderRadius: 15, backgroundColor: tint, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={23} /></View>
+    <View style={styles.fill}><Text style={styles.label}>{title}</Text>{detail ? <Text style={[styles.muted, { marginTop: 3 }]}>{detail}</Text> : null}</View>
+    <Icon name="arrow" size={18} color={colors.muted} />
+  </Pressable>;
 }
 
 export function MemberPicker({ members, selected, onSelect, disabled = false, multiple = false, unassigned = false }: {
@@ -115,23 +132,23 @@ export function MemberPicker({ members, selected, onSelect, disabled = false, mu
   </View>;
 }
 
-export function Sheet({ title, children, onClose, busy = false }: { title: string; children: React.ReactNode; onClose: () => void; busy?: boolean }) {
+export function Sheet({ title, children, onClose, onBack, busy = false }: { title: string; children: React.ReactNode; onClose: () => void; onBack?: () => void; busy?: boolean }) {
   const insets = useSafeAreaInsets();
-  return <Modal transparent animationType="slide" visible onRequestClose={() => { if (!busy) onClose(); }}>
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: '#172D2680', justifyContent: 'flex-end' }}>
-      <View style={{ backgroundColor: colors.cream, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '92%', width: '100%', maxWidth: 600, alignSelf: 'center', paddingTop: 12 }}>
+  return <Modal transparent animationType="slide" visible onRequestClose={() => { if (!busy) { Keyboard.dismiss(); (onBack ?? onClose)(); } }}>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: '#121D3566', justifyContent: 'flex-end' }}>
+      <View style={{ backgroundColor: colors.cream, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '94%', width: '100%', maxWidth: 600, alignSelf: 'center', paddingTop: 12 }}>
         <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: '#CDD5E4', alignSelf: 'center', marginBottom: 12 }} />
-        <View style={[styles.row, { paddingHorizontal: 22, paddingBottom: 14 }]}><Text style={[styles.title, styles.fill]}>{title}</Text><IconButton icon="close" label="Close form" disabled={busy} onPress={onClose} /></View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22, paddingTop: 0, paddingBottom: Math.max(36, insets.bottom + 24), gap: 18 }}>{children}</ScrollView>
+        <View style={[styles.row, { paddingHorizontal: 20, paddingBottom: 16 }]}>{onBack ? <IconButton icon="back" label="Back" disabled={busy} onPress={onBack} /> : null}<Text accessibilityRole="header" style={[styles.title, styles.fill]}>{title}</Text><IconButton icon="close" label="Close form" disabled={busy} onPress={onClose} /></View>
+        <ScrollView showsVerticalScrollIndicator={false} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, paddingTop: 0, paddingBottom: Math.max(36, insets.bottom + 24), gap: 18 }}>{children}</ScrollView>
       </View>
     </KeyboardAvoidingView>
   </Modal>;
 }
 
-export function Empty({ icon, title, body }: { icon: React.ComponentProps<typeof Icon>['name']; title: string; body: string }) {
+export function Empty({ icon, title, body }: { icon: React.ComponentProps<typeof Icon>['name']; title: string; body?: string }) {
   return <View style={{ alignItems: 'center', gap: 10, paddingVertical: 24, paddingHorizontal: 15 }}>
     <View style={{ backgroundColor: colors.lime, width: 56, height: 56, borderRadius: 20, justifyContent: 'center', alignItems: 'center' }}><Icon name={icon} size={26} /></View>
-    <Text style={[styles.section, { textAlign: 'center' }]}>{title}</Text><Text style={[styles.muted, { textAlign: 'center' }]}>{body}</Text>
+    <Text style={[styles.section, { textAlign: 'center' }]}>{title}</Text>{body ? <Text style={[styles.muted, { textAlign: 'center' }]}>{body}</Text> : null}
   </View>;
 }
 

@@ -1,55 +1,154 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useSession } from '../context/session';
 import { useDraft } from '../hooks/use-draft';
 import { useFormAction, useResource } from '../hooks/use-resource';
 import type { Member } from '../lib/api';
 import { formatMoney, parseAmount } from '../lib/household';
-import { equalReceiptShares } from '../lib/receipt-split';
-import { Avatar, Button, colors, Field, IconButton, MemberPicker, Sheet, styles } from './ui';
+import { equalReceiptShares, receiptSplitPayload } from '../lib/receipt-split';
+import { ActionCard, Avatar, Button, colors, Field, IconButton, MemberPicker, Sheet, styles } from './ui';
 import { Icon } from './icon';
-import { ReceiptScanner } from './receipt-scanner';
+import { ReceiptScanner, type ScannedReceipt } from './receipt-scanner';
 
-export function ReceiptSplitForm({members,onClose,onSaved}:{members:Member[];onClose:()=>void;onSaved:()=>Promise<void>}) {
-  const {session}=useSession();
-  const capabilities=useResource<{scanningEnabled:boolean}>('/receipts/capabilities');
-  const [scanning,setScanning]=useState(false);
-  const draft=useDraft('quick-receipt',{description:'Shared groceries',paidBy:session!.member.id,selected:members.map(m=>m.id),items:[{name:'',price:''}],printedTotal:''});
-  const {description,paidBy,items,printedTotal}=draft.value;
-  const selected=draft.value.selected.filter(id=>members.some(m=>m.id===id));
-  const update=(patch:Partial<typeof draft.value>)=>draft.setValue(current=>({...current,...patch}));
-  const action=useFormAction(async()=>{await onSaved();await draft.clear();onClose();},true);
-  const locked=action.locked || !draft.ready;
-  const total=items.reduce((sum,item)=>sum+(parseAmount(item.price)??0),0);
-  const shares=equalReceiptShares(total,selected);
-  const mismatch=!!printedTotal && parseAmount(printedTotal)!==total;
-  const invalid=items.some(item=>!item.name.trim() || !parseAmount(item.price)) || !items.length || !total || total>100000000;
-  const fmt=(value:number)=>formatMoney(value,session!.apartment.currency);
-  const changeItem=(index:number,patch:Partial<typeof items[number]>)=>update({items:items.map((item,i)=>i===index?{...item,...patch}:item)});
+type SavedSplit = { description: string; paidBy: string; total: number; shares: ReturnType<typeof equalReceiptShares> };
+
+export function ReceiptSplitForm({ members, onClose, onSaved }: { members: Member[]; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { session } = useSession();
+  const capabilities = useResource<{ scanningEnabled: boolean }>('/receipts/capabilities');
+  const [scanning, setScanning] = useState<'camera' | 'gallery' | null>(null);
+  const [manual, setManual] = useState(false);
+  const [step, setStep] = useState(0);
+  const [review, setReview] = useState('');
+  const [saved, setSaved] = useState<SavedSplit | null>(null);
+  const submitted = useRef<SavedSplit | null>(null);
+  const draft = useDraft('quick-receipt', {
+    description: 'Shared receipt', paidBy: session!.member.id, selected: [] as string[],
+    items: [{ name: '', price: '' }], printedTotal: '',
+  });
+  const { description, paidBy, items, printedTotal } = draft.value;
+  const selected = draft.value.selected.filter(id => members.some(m => m.id === id));
+  const update = (patch: Partial<typeof draft.value>) => draft.setValue(current => ({ ...current, ...patch }));
+  const action = useFormAction(async () => {
+    await onSaved();
+    await draft.clear();
+    setSaved(submitted.current);
+  }, true);
+  const locked = action.locked || !draft.ready || !!scanning;
+  const total = items.reduce((sum, item) => sum + (parseAmount(item.price) ?? 0), 0);
+  const shares = equalReceiptShares(total, selected);
+  const mismatch = !!printedTotal && parseAmount(printedTotal) !== total;
+  const invalid = items.some(item => !item.name.trim() || !parseAmount(item.price)) || !items.length || !total || total > 100000000;
+  const readyToScan = !!selected.length && members.some(m => m.id === paidBy) && !!description.trim();
+  const hasItems = items.some(item => item.name || item.price);
+  const fmt = (value: number) => formatMoney(value, session!.apartment.currency);
+  const name = (id: string) => members.find(m => m.id === id)?.displayName ?? 'Roommate';
+  const changeItem = (index: number, patch: Partial<typeof items[number]>) => update({ items: items.map((item, i) => i === index ? { ...item, ...patch } : item) });
+
+  async function save(values = draft.value, automatic = false) {
+    if (action.uncertain) return action.submit('/receipts/quick-split');
+    try {
+      const payload = receiptSplitPayload({
+        description: values.description, paidBy: values.paidBy, memberIds: values.selected,
+        items: values.items.map(item => ({ name: item.name, amountMinor: parseAmount(item.price) ?? 0 })),
+        printedTotalMinor: values.printedTotal ? parseAmount(values.printedTotal) ?? 0 : null,
+      }, members.map(m => m.id), automatic);
+      const amount = payload.items.reduce((sum, item) => sum + item.amountMinor, 0);
+      submitted.current = { description: payload.description, paidBy: payload.paidBy, total: amount, shares: equalReceiptShares(amount, payload.memberIds) };
+      setReview('');
+      return await action.submit('/receipts/quick-split', payload);
+    } catch (error) {
+      setReview(error instanceof Error ? error.message : 'Check this receipt before saving.');
+      setManual(true);
+      return false;
+    }
+  }
+
+  async function readReceipt(result: ScannedReceipt) {
+    const values = {
+      ...draft.value,
+      description: (!description.trim() || description === 'Shared receipt') && result.store ? result.store : description,
+      items: result.items.map(item => ({ name: item.name, price: (item.amountMinor / 100).toFixed(2) })),
+      printedTotal: result.totalMinor === null ? '' : (result.totalMinor / 100).toFixed(2),
+    };
+    draft.setValue(values);
+    try {
+      if (result.currency !== session!.apartment.currency) {
+        setReview('The receipt currency does not match your apartment. Enter converted prices manually.');
+        setManual(true);
+        return;
+      }
+      await save(values, true);
+    } finally { setScanning(null); }
+  }
+
+  function shareRows(rows: SavedSplit['shares']) {
+    return rows.map(share => <View key={share.memberId} style={styles.row}>
+      <Avatar name={name(share.memberId)} id={share.memberId} size={28} />
+      <Text style={[styles.label, styles.fill]}>{name(share.memberId)}{share.memberId === session!.member.id ? ' (you)' : ''}</Text>
+      <Text style={styles.label}>{fmt(share.amountMinor)}</Text>
+    </View>);
+  }
+
+  if (saved) return <Sheet title="Split saved" onClose={onClose}>
+    <View style={{ alignItems: 'center', gap: 10, paddingVertical: 10 }}>
+      <View style={{ width: 60, height: 60, borderRadius: 20, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' }}><Icon name="check" size={28} /></View>
+      <Text style={styles.section}>{saved.description}</Text><Text style={styles.number}>{fmt(saved.total)}</Text>
+      <Text style={styles.muted}>{saved.shares.length} roommates · Paid by {name(saved.paidBy)}</Text>
+    </View>
+    <View style={styles.card}>{shareRows(saved.shares)}</View>
+    <Button title="Done" onPress={onClose} />
+  </Sheet>;
+
   return <>
-    <Sheet title="Scan & split" onClose={onClose} busy={action.busy}>
-      <View style={[styles.card,{backgroundColor:colors.lilac,borderWidth:0}]}><View style={styles.row}><Icon name="sparkles"/><Text style={[styles.section,styles.fill]}>One receipt. Everyone’s share.</Text></View><Text style={styles.muted}>AI reads the items. Roomie calculates equal shares. You check everything before saving.</Text></View>
-      {draft.restored?<Text style={styles.notice}>Your unsaved receipt is ready to continue.</Text>:null}
-      <Text style={styles.eyebrow}>01 / Read the receipt</Text>
-      <Button title="Scan or upload receipt" secondary disabled={locked} onPress={()=>setScanning(true)}/>
-      {!capabilities.data?.scanningEnabled?<Text style={styles.muted}>{capabilities.loading?'Checking photo scanning…':'Photo scanning is unavailable right now. Add items below and Roomie will still split the total.'}</Text>:null}
-      {capabilities.error?<Text style={styles.error}>{capabilities.error}</Text>:null}
-      <Text style={styles.eyebrow}>02 / Review items & payer</Text>
-      <Field label="Receipt name" value={description} onChangeText={description=>update({description})} maxLength={120} editable={!locked}/>
-      <Text style={styles.label}>Who paid?</Text><MemberPicker members={members} selected={[paidBy]} disabled={locked} onSelect={id=>{if(id)update({paidBy:id});}}/>
-      {items.map((item,index)=><View key={index} style={[styles.card,{padding:14,gap:10}]}><Field label={`Item ${index+1}`} value={item.name} placeholder="e.g. Milk" maxLength={120} editable={!locked} onChangeText={name=>changeItem(index,{name})}/><View style={[styles.row,{alignItems:'flex-end'}]}><View style={styles.fill}><Field label={`Item ${index+1} price (${session!.apartment.currency})`} value={item.price} placeholder="0.00" keyboardType="decimal-pad" editable={!locked} onChangeText={price=>changeItem(index,{price})}/></View><IconButton icon="trash" label={`Remove item ${index+1}`} disabled={locked || items.length===1} onPress={()=>update({items:items.filter((_,i)=>i!==index)})}/></View></View>)}
-      <Button title="+ Add item" secondary disabled={locked || items.length>=100} onPress={()=>update({items:[...items,{name:'',price:''}]})}/>
-      <Field label={`Printed receipt total (${session!.apartment.currency}, optional)`} value={printedTotal} placeholder="Check against the receipt" keyboardType="decimal-pad" editable={!locked} onChangeText={printedTotal=>update({printedTotal})}/>
-      {mismatch?<Text style={styles.error} accessibilityRole="alert">Items add up to {fmt(total)}. Check missing items, discounts and the printed total before saving.</Text>:null}
-      <Text style={styles.eyebrow}>03 / Review the equal split</Text>
-      <Text style={styles.muted}>Everyone is selected by default. Untick anyone who is not sharing this purchase.</Text>
-      <MemberPicker members={members} selected={selected} multiple disabled={locked} onSelect={id=>{if(id)update({selected:selected.includes(id)?selected.filter(x=>x!==id):[...selected,id]});}}/>
-      <View style={[styles.card,{backgroundColor:colors.lilac}]}><View style={styles.row}><Text style={[styles.section,styles.fill]}>Receipt total</Text><Text style={styles.title}>{fmt(total)}</Text></View><View style={styles.rule}/>{shares.map(share=>{const m=members.find(m=>m.id===share.memberId)!;return <View key={m.id} style={styles.row}><Avatar name={m.displayName} id={m.id} size={28}/><Text style={[styles.label,styles.fill]}>{m.displayName}{m.id===session!.member.id?' (you)':''}</Text><Text style={styles.label}>{fmt(share.amountMinor)}</Text></View>;})}<Text style={styles.muted}>Any remaining cents are shared automatically, so every cent is accounted for.</Text></View>
-      {action.error || draft.error?<Text style={styles.error} accessibilityRole="alert">{action.error || draft.error}</Text>:null}
-      <Button title={action.uncertain?'Confirm this same split':'Confirm & save equal split'} loading={action.busy} disabled={!draft.ready || (!action.uncertain && (invalid || mismatch || !selected.length || !description.trim() || !members.some(m=>m.id===paidBy)))} onPress={()=>{void action.submit('/receipts/quick-split',{description,paidBy,memberIds:selected,items:items.map(item=>({name:item.name,amountMinor:parseAmount(item.price)})),printedTotalMinor:printedTotal?parseAmount(printedTotal):null});}}/>
-      <Text style={styles.muted}>Saving records the shared expense and updates apartment balances. Roomie does not transfer money.</Text>
-      <Button title="Discard receipt draft" secondary disabled={locked} onPress={()=>{void draft.clear().then(onClose).catch(()=>action.setError('Could not clear this draft.'));}}/>
+    <Sheet title="Smart receipt" onClose={onClose} onBack={step && !action.uncertain ? () => setStep(0) : undefined} busy={action.busy || !!scanning}>
+      <View style={[styles.row, { gap: 8 }]}>{['Roommates', 'Receipt'].map((label, index) => <View key={label} style={[styles.row, styles.fill, { gap: 8 }]}>
+        <View style={{ width: 25, height: 25, borderRadius: 9, backgroundColor: index <= step ? colors.primary : colors.line, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 12, fontWeight: '700', color: index <= step ? 'white' : colors.muted }}>{index < step ? '✓' : index + 1}</Text></View>
+        <Text style={[styles.label, { color: index === step ? colors.ink : colors.muted }]}>{label}</Text>
+      </View>)}</View>
+      {draft.restored ? <Text style={styles.notice}>Draft restored</Text> : null}
+      {step === 0 ? <>
+        <Field label="Receipt name" value={description} placeholder="e.g. Friday party" onChangeText={description => update({ description })} maxLength={120} editable={!locked} />
+        <View style={[styles.row, { justifyContent: 'space-between' }]}><Text style={styles.section}>Who joined?</Text><Text style={styles.muted}>{selected.length} selected</Text></View>
+        <MemberPicker members={members} selected={selected} multiple disabled={locked} onSelect={id => { if (id) update({ selected: selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id] }); }} />
+        <Text style={styles.muted}>Only selected roommates share the cost.</Text>
+        <Text style={styles.section}>Who paid?</Text>
+        <MemberPicker members={members} selected={[paidBy]} disabled={locked} onSelect={id => { if (id) update({ paidBy: id }); }} />
+        <Button title="Continue" disabled={locked || !readyToScan} onPress={() => setStep(1)} />
+      </> : <>
+        <View style={[styles.card, { backgroundColor: colors.lime, borderWidth: 0, gap: 6 }]}>
+          <Text style={styles.label}>{description}</Text>
+          <Text style={styles.muted}>{selected.map(name).join(', ')}</Text>
+          <Text style={styles.muted}>Paid by {name(paidBy)} · Split {selected.length} ways</Text>
+        </View>
+        {review || action.error || draft.error ? <Text style={styles.error} accessibilityRole="alert">{review || action.error || draft.error}</Text> : null}
+        <View style={{ gap: 10 }}>
+          <ActionCard title="Upload receipt image" detail="Choose from your device" icon="upload" disabled={locked || !readyToScan} onPress={() => { action.setError(''); setReview(''); setScanning('gallery'); }} />
+          <ActionCard title="Scan receipt with camera" detail="Photograph a receipt" icon="camera" tint={colors.lilac} disabled={locked || !readyToScan} onPress={() => { action.setError(''); setReview(''); setScanning('camera'); }} />
+          {!manual && !hasItems ? <ActionCard title="Enter receipt manually" icon="edit" tint={colors.peach} disabled={locked} onPress={() => setManual(true)} /> : null}
+        </View>
+        {!capabilities.loading && !capabilities.data?.scanningEnabled ? <Text style={styles.notice}>AI reading unavailable. Enter items manually.</Text> : <Text style={styles.muted}>Valid receipts split automatically.</Text>}
+        {capabilities.error ? <Text style={styles.error}>{capabilities.error}</Text> : null}
+        {manual || hasItems ? <>
+          <Text style={styles.section}>Items</Text>
+          {items.map((item, index) => <View key={index} style={[styles.card, { padding: 14, gap: 12 }]}>
+            <View style={styles.row}><Text style={[styles.eyebrow, styles.fill]}>Item {index + 1}</Text><IconButton icon="trash" label={`Remove item ${index + 1}`} disabled={locked || items.length === 1} onPress={() => update({ items: items.filter((_, i) => i !== index) })} /></View>
+            <Field label={`Item ${index + 1}`} value={item.name} placeholder="e.g. Party snacks" maxLength={120} editable={!locked} onChangeText={name => changeItem(index, { name })} />
+            <Field label={`Item ${index + 1} price (${session!.apartment.currency})`} value={item.price} placeholder="0.00" keyboardType="decimal-pad" editable={!locked} onChangeText={price => changeItem(index, { price })} />
+          </View>)}
+          <Button title="Add item" secondary disabled={locked || items.length >= 100} onPress={() => update({ items: [...items, { name: '', price: '' }] })} />
+          <Field label={`Printed total (${session!.apartment.currency}, optional)`} value={printedTotal} placeholder="0.00" keyboardType="decimal-pad" editable={!locked} onChangeText={printedTotal => update({ printedTotal })} />
+          {mismatch ? <Text style={styles.error} accessibilityRole="alert">Items total: {fmt(total)}. Check the printed total.</Text> : null}
+          <View style={styles.card}>
+            <View style={styles.row}><Text style={[styles.section, styles.fill]}>Total</Text><Text style={styles.title}>{fmt(total)}</Text></View>
+            <View style={styles.rule} />{shareRows(shares)}
+          </View>
+          <Button title={action.uncertain ? 'Retry save' : 'Save split'} loading={action.busy} disabled={!draft.ready || (!action.uncertain && (invalid || mismatch || !readyToScan))} onPress={() => { void save(); }} />
+        </> : null}
+        <Text style={[styles.muted, { textAlign: 'center' }]}>Records balances. No money is transferred.</Text>
+      </>}
+      {step === 0 && draft.error ? <Text style={styles.error} accessibilityRole="alert">{draft.error}</Text> : null}
+      <Button title="Discard draft" secondary disabled={locked} onPress={() => { void draft.clear().then(onClose).catch(() => action.setError('Could not clear this draft.')); }} />
     </Sheet>
-    {scanning?<ReceiptScanner onClose={()=>setScanning(false)} onRead={result=>{update({...(result.store?{description:result.store}:{}),items:result.items.map(item=>({name:item.name,price:(item.amountMinor/100).toFixed(2)})),printedTotal:result.totalMinor==null?'':(result.totalMinor/100).toFixed(2)});setScanning(false);}}/>:null}
+    {scanning ? <ReceiptScanner automatic initialSource={scanning} summary={`${selected.map(name).join(', ')} · Paid by ${name(paidBy)}`} onClose={() => setScanning(null)} onManual={() => { setScanning(null); setManual(true); }} onRead={readReceipt} /> : null}
   </>;
 }

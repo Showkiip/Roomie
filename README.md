@@ -26,11 +26,13 @@ household data. Photo receipt reading supports Gemini or OpenAI with server-side
 - **Shopping:** multiple tagged lists, quantities, notes, reference photos, editing, custom order,
   suggestions, search, completion and removal confirmation.
 - **Noticeboard:** shared notes, pinned announcements and reply threads; authors control their own posts/replies.
-- **Household plans:** dated maintenance, inspections or meetings with optional time/place and attendance responses.
+- **Calendar:** open from Home or Apartment, browse months, and tap marked dates to see events. Add plans on the selected day with optional time/place and attendance responses.
 - **Reports and personal spending:** monthly household reports, exact personal shares, CSV export and
   separate private expense tracking under Apartment. Browser exports a CSV file; Android shares CSV text.
-- **AI receipt split:** take a photo, upload from the gallery, or manually enter items, review payer and participants, and confirm
-  the exact equal shares. The finalized receipt retains its items in expense history.
+- **AI smart receipt:** select who joined and who paid, then take or upload a receipt photo.
+  AI reads it and Roomie automatically saves equal shares for only those participants.
+  A three-person party is split three ways, even in a larger apartment. Unreadable or
+  mismatched totals open for correction; manual entry is also available. Saved receipts retain their items in expense history.
 - **AI chore plan:** describe the work, review suggested assignments and editable checklists,
   then explicitly confirm. Chore AI uses server-side OpenAI configuration.
 - **Chores:** a three-step form to choose tasks, assign roommates and set a date. Select kitchen,

@@ -17,6 +17,7 @@ const paths = {
   receipt: 'M5 3h14v18l-3-2-4 2-4-2-3 2V3ZM8 7h8M8 11h8M8 15h4',
   party: 'm3 21 5-14 9 9-14 5ZM13 3l1 3M19 8l3 1M17 4l3-2M18 13l3-2M6 12l6 6',
   camera: 'M4 7h4l2-3h4l2 3h4v14H4V7Zm12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  upload: 'M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6',
   back: 'm14 6-6 6 6 6',
   copy: 'M8 8h13v13H8V8ZM16 8V3H3v13h5',
   kitchen: 'M4 3v6a3 3 0 0 0 6 0V3M7 3v18M17 3c-3 3-3 8 0 9h3V3h-3Zm3 9v9',

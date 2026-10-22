@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, Image, Linking, Modal, StyleSheet, Text, View } from 'react-native';
 import { useSession } from '../context/session';
 import { useResource } from '../hooks/use-resource';
-import { Button, Screen, styles } from './ui';
+import { Button, Header, Screen, styles } from './ui';
 
 export type ScannedReceipt = { items: { name: string; amountMinor: number }[]; totalMinor: number | null; currency: string; store?: string };
-export function ReceiptScanner({ onRead, onClose }: { onRead: (result: ScannedReceipt) => void; onClose: () => void }) {
+export function ReceiptScanner({ onRead, onClose, automatic = false, summary, onManual, initialSource = 'camera' }: { onRead: (result: ScannedReceipt) => void | Promise<void>; onClose: () => void; automatic?: boolean; summary?: string; onManual?: () => void; initialSource?: 'camera' | 'gallery' }) {
   const { request } = useSession();
   const capabilities = useResource<{ scanningEnabled: boolean; provider: string | null }>('/receipts/capabilities');
   const camera = useRef<CameraView>(null);
@@ -19,6 +19,7 @@ export function ReceiptScanner({ onRead, onClose }: { onRead: (result: ScannedRe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
+  const [source, setSource] = useState(initialSource);
   useEffect(() => {
     alive.current = true;
     const sub = AppState.addEventListener('change', state => { setForeground(state === 'active'); if (state !== 'active') setReady(false); });
@@ -29,19 +30,27 @@ export function ReceiptScanner({ onRead, onClose }: { onRead: (result: ScannedRe
     if (base64.length > 5499900) throw Error('This photo is too large. Choose a photo under 4 MB or take a new one.');
     const mime = base64.startsWith('/9j/') ? 'image/jpeg' : base64.startsWith('iVBORw0KGgo') ? 'image/png' : base64.startsWith('UklGR') ? 'image/webp' : null;
     if (!mime) throw Error('Choose a JPEG, PNG or WebP receipt photo.');
-    if (alive.current) { setPhoto(`data:${mime};base64,${base64}`); setReady(false); }
+    const image = `data:${mime};base64,${base64}`;
+    if (alive.current) { setPhoto(image); setReady(false); }
+    return image;
+  }
+  async function analyze(image: string) {
+    const result = await request<ScannedReceipt>('/receipts/scan', { method: 'POST', body: { image }, timeoutMs: 55000 });
+    if (alive.current) await onRead(result);
   }
   async function prepare(source: 'camera' | 'gallery') {
     if (working.current || (source === 'camera' && (!ready || !camera.current))) return;
     working.current = true; setBusy(true); setError('');
     try {
+      let image: string | undefined;
       if (source === 'camera') {
         const result = await camera.current!.takePictureAsync({ base64: true, quality: 0.5 });
-        selectPhoto(result?.base64);
+        image = selectPhoto(result?.base64);
       } else {
         const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.7, allowsMultipleSelection: false });
-        if (!result.canceled) selectPhoto(result.assets[0]?.base64);
+        if (!result.canceled) image = selectPhoto(result.assets[0]?.base64);
       }
+      if (automatic && image && capabilities.data?.scanningEnabled) await analyze(image);
     } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : 'Could not open the photo. Try again.'); }
     finally { working.current = false; if (alive.current) setBusy(false); }
   }
@@ -49,25 +58,36 @@ export function ReceiptScanner({ onRead, onClose }: { onRead: (result: ScannedRe
     if (working.current || !photo) return;
     working.current = true; setBusy(true); setError('');
     try {
-      const result = await request<ScannedReceipt>('/receipts/scan', { method: 'POST', body: { image: photo }, timeoutMs: 55000 });
-      if (alive.current) onRead(result);
+      await analyze(photo);
     } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : 'The receipt could not be read.'); }
     finally { working.current = false; if (alive.current) setBusy(false); }
   }
   const provider = capabilities.data?.provider === 'gemini' ? 'Google Gemini' : capabilities.data?.provider === 'openai' ? 'OpenAI' : 'the AI reading service';
   return <Modal visible animationType="slide" onRequestClose={() => { if (!working.current) onClose(); }}><Screen>
-    <Text style={styles.brand}>Read a receipt</Text><Text style={styles.body}>Take a photo or choose one from your gallery. Keep the whole receipt visible.</Text>
-    {photo ? <><Image source={{ uri: photo }} accessibilityLabel="Selected receipt photo" resizeMode="contain" style={{ height: 340, borderRadius: 22, backgroundColor: '#F4F5FC' }} /><Text style={styles.muted}>Check that the items and total are readable. Your photo is sent to {provider} only when you tap Read receipt. It is not attached to the saved expense.</Text></> : <>
-      {!permission?.granted ? <View style={styles.card}><Text style={styles.body}>Allow the camera to take a photo, or choose an existing receipt below.</Text><Button title={permission?.canAskAgain === false ? 'Open camera settings' : 'Allow camera'} disabled={busy} onPress={() => {
-        void (permission?.canAskAgain === false ? Linking.openSettings() : requestPermission()).catch(() => setError('Camera access failed. Choose a photo or enter items manually.'));
-      }} /></View> : foreground ? <View style={{ height: 340, borderRadius: 22, overflow: 'hidden', backgroundColor: '#405AE6' }}><CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" onCameraReady={() => setReady(true)} onMountError={() => { setReady(false); setError('Your camera could not start. Choose a photo or enter items manually.'); }} /></View> : <Text style={styles.muted}>Return to Roomie to use the camera.</Text>}
+    <Header title={source === 'gallery' ? 'Upload receipt' : 'Scan receipt'} onBack={onClose} backDisabled={busy} />
+    {summary ? <Text style={styles.notice}>{summary}</Text> : null}
+    <Text style={styles.muted}>{source === 'gallery' ? 'JPEG, PNG or WebP · Max 4 MB' : 'Keep all items and the total in view.'}</Text>
+    {photo ? <Image source={{ uri: photo }} accessibilityLabel="Selected receipt photo" resizeMode="contain" style={{ height: 300, borderRadius: 22, backgroundColor: '#EEF1F8' }} /> : source === 'camera' ? <>
+      {!permission?.granted ? <View style={styles.card}>
+        <Text style={styles.section}>Camera access</Text>
+        <Button title={permission?.canAskAgain === false ? 'Open settings' : 'Allow camera'} disabled={busy} onPress={() => {
+          void (permission?.canAskAgain === false ? Linking.openSettings() : requestPermission()).catch(() => setError('Camera unavailable. Upload an image instead.'));
+        }} />
+      </View> : foreground ? <View style={{ height: 300, borderRadius: 22, overflow: 'hidden', backgroundColor: '#17243F' }}>
+        <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" onCameraReady={() => setReady(true)} onMountError={() => { setReady(false); setError('Camera unavailable. Upload an image instead.'); }} />
+      </View> : <Text style={styles.muted}>Return to Roomie to use the camera.</Text>}
       {permission?.granted ? <Button title="Take receipt photo" disabled={busy || !ready || !foreground} onPress={() => { void prepare('camera'); }} /> : null}
-    </>}
-    <Button title={photo ? 'Choose a different photo' : 'Choose from gallery'} secondary disabled={busy} onPress={() => { void prepare('gallery'); }} />
-    {photo ? <><Button title={busy ? 'Reading items and prices…' : 'Read receipt'} loading={busy} disabled={!capabilities.data?.scanningEnabled} onPress={() => { void read(); }} /><Button title="Retake photo" secondary disabled={busy} onPress={() => { setPhoto(null); setReady(false); setError(''); }} /></> : null}
-    {!capabilities.loading && !capabilities.data?.scanningEnabled ? <Text style={styles.notice}>AI reading is unavailable right now. You can still enter items manually and split the receipt.</Text> : null}
+    </> : <View style={[styles.card, { alignItems: 'center', paddingVertical: 36, borderStyle: 'dashed' }]}>
+      <Text style={styles.section}>Choose a receipt image</Text><Text style={styles.muted}>Photo or screenshot</Text>
+    </View>}
+    {capabilities.data?.scanningEnabled ? <Text style={styles.muted}>{automatic ? `Sent to ${provider}. Matching totals split automatically.` : `Tap Read receipt to send this photo to ${provider}.`}</Text> : <Text style={styles.notice}>AI reading unavailable. Preview only.</Text>}
+    <Button title={photo ? 'Choose another image' : 'Choose receipt image'} secondary={source === 'camera' || !!photo} disabled={busy} onPress={() => { setSource('gallery'); void prepare('gallery'); }} />
+    {!photo && source === 'gallery' ? <Button title="Use camera" secondary disabled={busy} onPress={() => { setSource('camera'); setReady(false); setError(''); }} /> : null}
+    {photo ? <>
+      <Button title={automatic ? 'Read & split receipt' : 'Read receipt'} loading={busy} disabled={!capabilities.data?.scanningEnabled} onPress={() => { void read(); }} />
+      <Button title="Retake photo" secondary disabled={busy} onPress={() => { setSource('camera'); setPhoto(null); setReady(false); setError(''); }} />
+    </> : null}
     {error || capabilities.error ? <Text style={styles.error} accessibilityRole="alert">{error || capabilities.error}</Text> : null}
-    <Text style={styles.muted}>Review the detected items, prices and total before saving. You choose an equal split or let roommates select their own items.</Text>
-    <Button title="Enter items manually" secondary disabled={busy} onPress={onClose} />
+    <Button title="Enter manually" secondary disabled={busy} onPress={onManual ?? onClose} />
   </Screen></Modal>;
 }

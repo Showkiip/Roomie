@@ -149,14 +149,15 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
   }
   const scanningEnabled = () => receiptReader !== readHouseholdReceipt || !!receiptProvider();
   app.get('/receipts/capabilities', authenticate, (_req, res) => res.json({ scanningEnabled: scanningEnabled(), provider: receiptReader !== readHouseholdReceipt ? 'custom' : receiptProvider() }));
-  // Save the reviewed receipt, exact equal shares and expense as one retry-safe
-  // transaction. Scanning itself never creates a financial entry.
+  // Save exact shares for the explicitly selected participants as one retry-safe
+  // transaction. Automatic saves require a readable, matching printed total.
   app.post('/receipts/quick-split', authenticate, async (req,res) => financial(req,res,async client => {
     const description=textField(req.body,'description','Receipt name',120);
     const paidBy=await member(client,req.session.apartment.id,req.body.paidBy);
     const ids=await participants(client,req.session.apartment.id,req.body.memberIds);
     const items=receiptItems(req.body.items);
     const total=items.reduce((sum,item)=>sum+item.amountMinor,0);
+    if(req.body.automatic===true && req.body.printedTotalMinor==null)fail(400,'Automatic splitting needs a readable printed total. Review the receipt before saving.');
     if(req.body.printedTotalMinor != null && amount(req.body.printedTotalMinor)!==total)fail(400,'The items do not match the receipt total. Review the prices before saving.');
     const shares=equalShares(total,ids);
     const expenseId=await addExpense(client,req,description,total,paidBy,shares);

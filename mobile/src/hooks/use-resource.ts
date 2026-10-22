@@ -69,7 +69,7 @@ export function useFormAction(onSaved: () => void | Promise<void>, financial = f
       if (unknown) {
         retry.current = operation;
         setUncertain(true);
-        setError('We couldn’t confirm the save. Retry this same entry safely; it will only be recorded once.');
+        setError('Save unconfirmed. Retry safely; no duplicates.');
       } else {
         if (financial && session) await changePending(session.member.id,id).catch(() => undefined);
         retry.current = null; setUncertain(false); setError(e instanceof Error ? e.message : 'Could not save. Try again.');

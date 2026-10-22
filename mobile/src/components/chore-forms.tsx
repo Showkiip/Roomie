@@ -38,57 +38,56 @@ export function AddChores({ members, onClose, onSaved }: Props) {
   const chorePoints = titles.map(name => Number(effortPoints[name] ?? '1'));
   const distribution = useChoreDistribution(titles, rotationMemberIds, draft.ready && step > 0 && titles.length > 0 && rotationMemberIds.length > 0, { assignmentMode, balanceAssignments, chorePoints });
   const preview = <>
-    {distribution.loading ? <Text style={styles.muted}>Balancing the household plan…</Text> : null}
+    {distribution.loading ? <Text style={styles.muted}>Loading assignments…</Text> : null}
     {distribution.data ? <AssignmentPreview plan={distribution.data} members={members} rotating={assignmentMode === 'rotate' && repeating} /> : null}
     {distribution.error ? <Text style={styles.error} accessibilityRole="alert">{distribution.error}</Text> : null}
     <Button title="Refresh assignments" secondary disabled={disabled} onPress={distribution.refresh} />
   </>;
-  return <Sheet title="Add chores" onClose={onClose} busy={action.locked}>
+  return <Sheet title="Add chores" onClose={onClose} busy={action.busy} onBack={step > 0 && !action.uncertain ? () => setStep(step - 1) : undefined}>
     <View style={styles.row}>{['Choose chores', 'Assign people', 'Set a date'].map((label, i) => <View key={label} style={{ flex: 1, gap: 7 }}><View style={{ height: 4, borderRadius: 2, backgroundColor: i <= step ? colors.green : colors.line }} /><Text style={[styles.muted, i === step && { color: colors.green, fontWeight: '700' }]}>{i + 1}. {label}</Text></View>)}</View>
-    {draft.restored ? <Text style={styles.notice}>Your unfinished plan has been saved. Pick up where you left off.</Text> : null}
+    {draft.restored ? <Text style={styles.notice}>Draft restored</Text> : null}
     {step === 0 ? <>
-      <View><Text style={styles.title}>Set up your household routine</Text><Text style={[styles.muted, { marginTop: 6 }]}>Choose chores once. Share the first turn fairly, then rotate so everyone takes a turn at each job.</Text></View>
+      <View><Text style={styles.title}>Choose chores</Text></View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{choreTemplates.map(choice => {
         const selected = selectedTitles.includes(choice.title);
-        return <Pressable key={choice.title} accessibilityRole="checkbox" accessibilityLabel={choice.title} accessibilityState={{ checked: selected, disabled }} disabled={disabled} onPress={() => update({ selectedTitles: selected ? selectedTitles.filter(t => t !== choice.title) : [...selectedTitles, choice.title] })} style={{ width: '48%', flexGrow: 1, minHeight: 100, borderRadius: 18, padding: 15, gap: 10, borderWidth: 1.5, borderColor: selected ? colors.green : colors.line, backgroundColor: selected ? '#EFF2FF' : 'white' }}>
+        return <Pressable key={choice.title} accessibilityRole="checkbox" accessibilityLabel={choice.title} accessibilityState={{ checked: selected, disabled }} aria-checked={selected} aria-disabled={disabled} disabled={disabled} onPress={() => update({ selectedTitles: selected ? selectedTitles.filter(t => t !== choice.title) : [...selectedTitles, choice.title] })} style={{ width: '48%', flexGrow: 1, minHeight: 100, borderRadius: 18, padding: 15, gap: 10, borderWidth: 1.5, borderColor: selected ? colors.green : colors.line, backgroundColor: selected ? '#EFF2FF' : 'white' }}>
           <View style={[styles.row, { justifyContent: 'space-between' }]}><Icon name={choice.icon} size={24} />{selected ? <Icon name="check" size={18} /> : <Icon name="plus" size={16} color={colors.muted} />}</View><Text style={styles.label}>{choice.label}</Text>
         </Pressable>;
       })}</View>
-      {custom || title ? <Field label="Your own chore" placeholder="e.g. Water the plants" value={title} onChangeText={title => update({ title })} maxLength={120} editable={!disabled} /> : <Button title="+ Add a different chore" secondary disabled={disabled} onPress={() => setCustom(true)} />}
+      {custom || title ? <Field label="Your own chore" placeholder="e.g. Water the plants" value={title} onChangeText={title => update({ title })} maxLength={120} editable={!disabled} /> : <Button title="Custom chore" secondary disabled={disabled} onPress={() => setCustom(true)} />}
       <Button title={`Next: assign ${titles.length === 1 ? 'this chore' : 'chores'}`} disabled={disabled || !titles.length} onPress={() => setStep(1)} />
     </> : null}
     {step === 1 ? <>
-      <View><Text style={styles.title}>Share the work fairly</Text><Text style={[styles.muted, { marginTop: 6 }]}>Everyone is included to start. Untick anyone who should not be part of this plan. Existing regular chores count toward the balance.</Text></View>
+      <View><Text style={styles.title}>Choose roommates</Text></View>
       <View style={{ gap: 9 }}>{members.map(m => {
         const selected = rotationMemberIds.includes(m.id);
-        return <Pressable key={m.id} accessibilityRole="checkbox" accessibilityLabel={`Assign to ${m.displayName}`} accessibilityState={{ checked: selected, disabled }} disabled={disabled} onPress={() => update({ rotationMemberIds: selected ? rotationMemberIds.filter(id => id !== m.id) : [...rotationMemberIds, m.id] })} style={[styles.card, styles.row, { padding: 14, borderColor: selected ? colors.green : colors.line, backgroundColor: selected ? '#EFF2FF' : 'white' }]}><Avatar name={m.displayName} id={m.id} /><View style={styles.fill}><Text style={styles.label}>{m.displayName}{m.id === session?.member.id ? ' (you)' : ''}</Text><Text style={styles.muted}>{selected ? 'Selected' : 'Tap to select'}</Text></View><Icon name={selected ? 'check' : 'plus'} size={20} /></Pressable>;
+        return <Pressable key={m.id} accessibilityRole="checkbox" accessibilityLabel={`Assign to ${m.displayName}`} accessibilityState={{ checked: selected, disabled }} aria-checked={selected} aria-disabled={disabled} disabled={disabled} onPress={() => update({ rotationMemberIds: selected ? rotationMemberIds.filter(id => id !== m.id) : [...rotationMemberIds, m.id] })} style={[styles.card, styles.row, { padding: 14, borderColor: selected ? colors.green : colors.line, backgroundColor: selected ? '#EFF2FF' : 'white' }]}><Avatar name={m.displayName} id={m.id} /><View style={styles.fill}><Text style={styles.label}>{m.displayName}{m.id === session?.member.id ? ' (you)' : ''}</Text><Text style={styles.muted}>{selected ? 'Selected' : 'Tap to select'}</Text></View><Icon name={selected ? 'check' : 'plus'} size={20} /></Pressable>;
       })}</View>
       <Text style={styles.label}>Who does the next turn?</Text>
       <View style={styles.chips}>{([['rotate', 'Rotate fairly'], ['fixed', 'Keep same person']] as const).map(([value,label]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{selected:assignmentMode===value}} disabled={disabled} style={[styles.chip,assignmentMode===value && styles.selectedChip]} onPress={()=>update({assignmentMode:value})}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
-      <Text style={styles.notice}>{assignmentMode==='rotate' ? 'Each repeat moves the chore to the next selected roommate. Everyone does the kitchen, bathroom and other jobs in turn.' : 'The first assigned person keeps this chore across repeats. You can change the plan later.'}</Text>
+      <Text style={styles.notice}>{assignmentMode==='rotate' ? 'Each repeat passes to the next roommate.' : 'The same roommate keeps each repeat.'}</Text>
       <Button title={customizing?'Hide custom settings':'Customize order & effort'} secondary disabled={disabled} onPress={()=>setCustomizing(!customizing)}/>
       {customizing ? <>
       <Text style={styles.label}>First assignments</Text>
       <View style={styles.chips}>{([[true,'Balance automatically'],[false,'Use my order']] as const).map(([value,label])=><Pressable key={label} accessibilityRole="button" accessibilityState={{selected:balanceAssignments===value}} disabled={disabled} onPress={()=>update({balanceAssignments:value})} style={[styles.chip,balanceAssignments===value && styles.selectedChip]}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
-      <Text style={styles.muted}>{balanceAssignments ? 'New chores start with the lowest estimated effort load. Existing responsibilities and effort points count. The roommate order breaks ties.' : 'Chores start with the first roommate below, then the second, and so on. You control the order.'}</Text>
+      <Text style={styles.muted}>{balanceAssignments ? 'Starts with the roommate with the lightest workload.' : 'Starts in the order below.'}</Text>
       <RoommateOrder ids={rotationMemberIds} members={members} disabled={disabled} onChange={rotationMemberIds=>update({rotationMemberIds})}/>
-      <Text style={styles.label}>Effort points per turn</Text><Text style={styles.muted}>Give heavier jobs more points. Start with 1 for every chore, or agree weights with your roommates.</Text>
+      <Text style={styles.label}>Effort points per turn</Text><Text style={styles.muted}>Higher points mean more effort.</Text>
       {titles.map((name,index)=><View key={name} style={styles.row}><Text style={[styles.label,styles.fill]}>{name}</Text><EffortPicker value={chorePoints[index]} label={name} disabled={disabled} onChange={value=>update({effortPoints:{...effortPoints,[name]:String(value)}})}/></View>)}
       </> : null}
       {rotationMemberIds.length ? preview : <Text style={styles.muted}>Select at least one roommate.</Text>}
-      <Button title="Next: set a date" disabled={disabled || !rotationMemberIds.length || !distribution.data} onPress={() => setStep(2)} />
+      <Button title="Continue" disabled={disabled || !rotationMemberIds.length || !distribution.data} onPress={() => setStep(2)} />
     </> : null}
     {step === 2 ? <>
-      <View><Text style={styles.title}>How often is it due?</Text><Text style={[styles.muted, { marginTop: 6 }]}>Weekly is selected to start. Repeating creates a fresh turn using your chosen assignment rule.</Text></View>
+      <View><Text style={styles.title}>Schedule</Text></View>
       <View style={styles.chips}>{([[0, 0, 'Just once'], [1, 0, 'Daily'], [7, 0, 'Weekly'], [14, 0, 'Every 2 weeks'], [0, 1, 'Monthly']] as const).map(([days, months, label]) => <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: intervalDays === days && intervalMonths === months }} disabled={disabled} style={[styles.chip, intervalDays === days && intervalMonths === months && styles.selectedChip]} onPress={() => update({ intervalDays: days, intervalMonths: months, ...((days || months) && !dueDate ? { dueDate: localDate() } : {}) })}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
       <DateField label={repeating ? 'First due date' : 'Due date'} value={dueDate} onChange={dueDate => update({ dueDate })} required={repeating} disabled={disabled} />
-      <Field label="What does done look like? (optional)" placeholder="e.g. Wipe the counters and clean the sink." multiline value={description} onChangeText={description => update({ description })} maxLength={500} editable={!disabled} />
+      <Field label="Checklist (optional)" placeholder="e.g. Wipe the counters and clean the sink." multiline value={description} onChangeText={description => update({ description })} maxLength={500} editable={!disabled} />
       <View style={[styles.card, { backgroundColor: '#EFF2FF' }]}><Text style={styles.label}>Your {assignmentMode === 'rotate' ? 'rotating' : 'fixed'} plan · {dueLabel(dueDate || null)}</Text>{preview}<Text style={styles.muted}>{repeating ? intervalMonths ? 'Repeats monthly. Short months use the last available day.' : intervalDays === 1 ? 'Repeats every day.' : intervalDays === 7 ? 'Repeats every week.' : 'Repeats every two weeks.' : 'One time. Mark it done when you finish.'} {assignmentMode === 'rotate' ? 'Each repeat passes the job to the next roommate in the saved order.' : 'Assignments stay fixed until the creator changes the plan.'} Use temporary cover if someone is sick or away.</Text></View>
       <Button title={action.uncertain ? 'Confirm this same plan' : `Save plan · ${titles.length} ${titles.length === 1 ? 'chore' : 'chores'}`} loading={action.busy} disabled={!draft.ready || (!action.uncertain && (!titles.length || !rotationMemberIds.length || !distribution.data || (repeating && !dueDate)))} onPress={() => { void action.submit('/chores/batch', { titles, description, dueDate: dueDate || null, intervalDays, intervalMonths, rotationMemberIds, assignmentMode, balanceAssignments, chorePoints, autoAssign: true, distributionVersion: distribution.data?.version }); }} />
     </> : null}
     {action.error || draft.error ? <Text style={styles.error} accessibilityRole="alert">{action.error || draft.error}</Text> : null}
-    {step > 0 ? <Button title="Back" secondary disabled={disabled} onPress={() => setStep(step - 1)} /> : null}
-    <Button title="Discard this draft" secondary disabled={disabled} onPress={() => { void draft.clear().then(onClose).catch(() => action.setError('Could not clear this draft.')); }} />
+    <Button title="Discard draft" secondary disabled={disabled} onPress={() => { void draft.clear().then(onClose).catch(() => action.setError('Could not clear this draft.')); }} />
   </Sheet>;
 }
 
@@ -114,7 +113,7 @@ export function EditChore({ chore, members, onClose, onSaved }: Props & { chore:
   const action = useFormAction(async () => { await onSaved(); onClose(); });
   return <Sheet title={regularPlan ? 'Edit regular plan' : 'Edit this chore'} busy={action.busy} onClose={onClose}>
     <Field label="Chore name" value={title} onChangeText={setTitle} maxLength={120} editable={!action.busy} />
-    <Field label="What does done look like? (optional)" value={description} onChangeText={setDescription} placeholder="A short checklist helps everyone." multiline maxLength={500} editable={!action.busy} />
+    <Field label="Checklist (optional)" value={description} onChangeText={setDescription} placeholder="Add a short checklist" multiline maxLength={500} editable={!action.busy} />
     {regularPlan ? <><Text style={styles.label}>Assignment rule</Text><View style={styles.chips}>{([['rotate','Rotate fairly'],['fixed','Keep same person'],['together','Work together']] as const).map(([value,label])=><Pressable key={value} accessibilityRole="button" accessibilityState={{selected:mode===value}} disabled={action.busy} onPress={()=>{setMode(value);if(value==='fixed')setAssigned(ids=>ids.slice(0,1));}} style={[styles.chip,mode===value && styles.selectedChip]}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View></> : null}
     <Text style={styles.label}>Participating roommates</Text><MemberPicker members={members} selected={assigned} multiple={!regularPlan || mode!=='fixed'} disabled={action.busy} onSelect={id => { if (id) setAssigned(current => regularPlan && mode==='fixed' ? [id] : current.includes(id) ? current.filter(x => x !== id) : [...current, id]); }} />
     {regularPlan && mode!=='fixed' ? <Button title="Include all roommates" secondary disabled={action.busy} onPress={()=>setAssigned(members.map(m=>m.id))}/> : null}

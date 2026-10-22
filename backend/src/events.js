@@ -22,6 +22,12 @@ export function registerEvents(app,pool,deps){
     if(owner){if(event.created_by!==req.session.member.id)fail(403,'Only the creator can edit or delete this plan.');if(req.body?.expectedVersion!==event.version)fail(409,'This plan changed. Reopen it before saving.');}return event;
   }
   app.get('/events',authenticate,async(req,res)=>{
+    if(req.query.month!==undefined){
+      const month=req.query.month;
+      if(typeof month!=='string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month.startsWith('0000-'))fail(400,'Choose a month as YYYY-MM.');
+      const {rows}=await pool.query(`${select} WHERE e.apartment_id=$1 AND e.event_date >= $2::date AND e.event_date < ($2::date + interval '1 month') ORDER BY e.event_date,e.event_time,e.id`,[req.session.apartment.id,`${month}-01`]);
+      return res.json({month,events:rows});
+    }
     const {rows}=await pool.query(`${select} WHERE e.apartment_id=$1 ORDER BY (e.event_date<$2::date),CASE WHEN e.event_date >= $2::date THEN e.event_date END,CASE WHEN e.event_date < $2::date THEN e.event_date END DESC,e.event_time,e.id LIMIT 200`,[req.session.apartment.id,today()]);res.json({events:rows});
   });
   app.post('/events',authenticate,async(req,res)=>{

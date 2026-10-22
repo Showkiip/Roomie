@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Modal, StyleSheet, Text, View } from 'react-native';
 import { parseApartmentInvite } from '../lib/invitations';
 import { parseRecoveryKey } from '../lib/recovery';
-import { Button, Screen, styles } from './ui';
+import { Button, Header, Screen, styles } from './ui';
 
 export function InviteScanner({ onCode, onClose, recovery = false }: { onCode: (code: string) => void; onClose: () => void; recovery?: boolean }) {
   const [permission, requestPermission, getPermission] = useCameraPermissions();
@@ -44,13 +44,13 @@ export function InviteScanner({ onCode, onClose, recovery = false }: { onCode: (
 
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <Screen>
-      <Text style={styles.brand}>{recovery ? 'Scan recovery key' : 'Scan invitation'}</Text>
-      <Text style={styles.body}>{recovery ? 'Scan the private recovery QR code you saved from your own profile.' : 'Ask your roommate to open the Apartment tab and show you their QR code.'}</Text>
+      <Header title={recovery ? 'Scan recovery key' : 'Scan invitation'} onBack={onClose} backDisabled={requesting} />
+      <Text style={styles.body}>{recovery ? 'Scan your saved recovery QR.' : 'Scan your roommate’s invitation QR.'}</Text>
       {!permission ? <Text style={styles.body}>Checking camera access…</Text> : !permission.granted ?
         <View style={styles.card}>
           <Text style={styles.title}>Camera access</Text>
-          <Text style={styles.body}>Roomie uses your camera to read apartment QR codes. You can also enter the invite code by hand.</Text>
-          {permission.status === 'denied' ? <Text style={styles.notice}>Camera access was not allowed. You can try allowing it again or enter the invite code instead.</Text> : null}
+          <Text style={styles.body}>Allow camera access to scan.</Text>
+          {permission.status === 'denied' ? <Text style={styles.notice}>Camera access denied. Enter the code instead.</Text> : null}
           {permission.canAskAgain ? <Button title="Allow camera" loading={requesting} onPress={() => { void allowCamera(); }} /> : <>
             <Text style={styles.body}>Camera access is disabled. Enable it in your device settings to scan.</Text>
             <Button title="Open settings" onPress={() => {
@@ -63,7 +63,7 @@ export function InviteScanner({ onCode, onClose, recovery = false }: { onCode: (
               onBarcodeScanned={({ data }) => scanned(data)}
               onMountError={() => { setCameraError(true); setError('The camera could not start. Try again or enter the invite code instead.'); }} />
           </View> : <Text style={styles.body}>Return to Roomie to continue scanning.</Text>}
-      {permission?.granted && !cameraError ? <Text style={styles.muted}>Hold the QR code steady inside the camera view.</Text> : null}
+      {permission?.granted && !cameraError ? <Text style={styles.muted}>Keep the QR code in view.</Text> : null}
       {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
       <Button title="Enter code instead" secondary onPress={onClose} />
     </Screen>

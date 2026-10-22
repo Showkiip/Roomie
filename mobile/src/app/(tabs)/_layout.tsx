@@ -8,7 +8,7 @@ export default function TabLayout() {
   const { session, loading, restoreError } = useSession();
   if (loading) return <LoadingScreen />;
   if (!session || restoreError) return <Redirect href="/" />;
-  return <Tabs initialRouteName="dashboard" screenOptions={{
+  return <Tabs backBehavior="history" initialRouteName="dashboard" screenOptions={{
     headerShown: false,
     tabBarActiveTintColor: '#405AE6',
     tabBarInactiveTintColor: '#8590A5',

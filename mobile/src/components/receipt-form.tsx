@@ -28,20 +28,20 @@ export function ReceiptForm({ members, scanningEnabled, onClose, onSaved }: { me
     void action.submit('/receipts', { description, paidBy, items: items.map(i => ({ name: i.name, amountMinor: parseAmount(i.price) })) });
   }
   return <>
-    <Sheet title="Who had what?" onClose={onClose} busy={action.locked}>
-      <Text style={styles.muted}>Read the receipt, check the items, then let each roommate tap their own dot.</Text>
+    <Sheet title="Split by items" onClose={onClose} busy={action.busy}>
+      <Text style={styles.muted}>Roommates select their own items.</Text>
       <Button title="Scan or upload receipt" secondary disabled={action.locked || !draft.ready} onPress={() => setScanning(true)} />
       {!scanningEnabled ? <Text style={styles.notice}>AI reading is unavailable right now. You can still add items below and share the receipt.</Text> : null}
       <Field label="Receipt name" value={description} onChangeText={setDescription} maxLength={120} editable={!action.locked && draft.ready} />
       <Text style={styles.label}>Who paid?</Text><MemberPicker members={members} selected={[paidBy]} onSelect={id => { if (id) setPaidBy(id); }} disabled={action.locked || !draft.ready} />
-      <Text style={styles.section}>Check your items</Text>
+      <Text style={styles.section}>Items</Text>
       {items.map((item, index) => <View key={index} style={{ gap: 9 }}><Field label={`Item ${index + 1}`} placeholder="e.g. Milk" value={item.name} onChangeText={value => update(index, 'name', value)} maxLength={120} editable={!action.locked && draft.ready} /><View style={[styles.row, { alignItems: 'flex-end' }]}><View style={styles.fill}><Field label={`Price ${index + 1} (${session!.apartment.currency})`} placeholder="0.00" value={item.price} onChangeText={value => update(index, 'price', value)} keyboardType="decimal-pad" editable={!action.locked && draft.ready} /></View>{items.length > 1 ? <IconButton icon="trash" label={`Remove item ${index + 1}`} disabled={action.locked || !draft.ready} onPress={() => setItems(current => current.filter((_, i) => i !== index))} /> : null}</View><View style={styles.rule} /></View>)}
-      <Button title="Add another item" secondary disabled={action.locked || !draft.ready || items.length >= 100} onPress={() => setItems(current => [...current, { name: '', price: '' }])} />
+      <Button title="Add item" secondary disabled={action.locked || !draft.ready || items.length >= 100} onPress={() => setItems(current => [...current, { name: '', price: '' }])} />
       <Field label={`Printed total (optional, ${session!.apartment.currency})`} placeholder="Check the total on your receipt" value={printedTotal} onChangeText={setPrintedTotal} keyboardType="decimal-pad" editable={!action.locked && draft.ready} />
       <Text style={styles.section}>Items total: {formatMoney(total, session!.apartment.currency)}</Text>
       {action.error || draft.error ? <Text style={styles.error} accessibilityRole="alert">{action.error || draft.error}</Text> : null}
       <Button title={action.uncertain ? 'Retry the same receipt' : 'Share receipt with roommates'} loading={action.busy} disabled={!draft.ready || !description.trim()} onPress={save} />
-      <Button title="Discard receipt draft" secondary disabled={action.locked || !draft.ready} onPress={() => { void draft.clear().then(onClose).catch(() => action.setError("Could not clear this draft.")); }} />
+      <Button title="Discard draft" secondary disabled={action.locked || !draft.ready} onPress={() => { void draft.clear().then(onClose).catch(() => action.setError("Could not clear this draft.")); }} />
     </Sheet>
     {scanning ? <ReceiptScanner onClose={() => setScanning(false)} onRead={result => { if (result.store) setDescription(result.store); setItems(result.items.map(i => ({ name: i.name, price: (i.amountMinor / 100).toFixed(2) }))); setPrintedTotal(result.totalMinor === null ? '' : (result.totalMinor / 100).toFixed(2)); setScanning(false); }} /> : null}
   </>;

@@ -154,6 +154,21 @@ describe('fair rotation and household tools',{concurrency:false},()=>{
     assert.equal((await request(`/events/${event.id}`,{method:'DELETE',body:{expectedVersion:event.version},token:sam.token})).status,403);
     assert.equal((await request(`/events/${event.id}`,{method:'DELETE',body:{expectedVersion:event.version}})).status,204);
   });
+  it('loads calendar events for exactly one month, ordered by date and time and isolated by apartment',async()=>{
+    for(const extra of [{title:'Last day',date:'2026-10-31'},{title:'Evening',date:'2026-10-01',time:'20:00'},{title:'Morning',date:'2026-10-01',time:'09:00'},{title:'Previous month',date:'2026-09-30'},{title:'Next month',date:'2026-11-01'}])assert.equal((await createEvent(extra)).status,201);
+    const result=await request('/events?month=2026-10');assert.equal(result.status,200);assert.equal(result.body.month,'2026-10');
+    assert.deepEqual(result.body.events.map(e=>e.title),['Morning','Evening','Last day']);
+    assert.deepEqual((await request('/events?month=2026-10',{token:other.token})).body.events,[]);
+    assert.equal((await request('/events?month=2026-12')).body.events.length,0);
+    for(const month of ['2026-13','2026-1','0000-01','bad'])assert.equal((await request(`/events?month=${month}`)).status,400);
+    assert.equal((await request('/events?month=2026-10&month=2026-11')).status,400);
+    assert.equal((await request('/events?month=2026-10',{token:null})).status,401);
+  });
+  it('does not hide calendar events behind the legacy 200-event list limit',async()=>{
+    await pool.query("INSERT INTO household_events (id,apartment_id,created_by,title,event_date) SELECT gen_random_uuid(),$1,$2,'Calendar event '||i,DATE '2026-10-01' FROM generate_series(1,205) i",[alex.apartment.id,alex.member.id]);
+    assert.equal((await request('/events?month=2026-10')).body.events.length,205);
+    assert.equal((await request('/events')).body.events.length,200);
+  });
   it('reports a selected month with exact personal shares, excluding voided spending and other apartments',async()=>{
     const first=(await expense()).body.expenseId;const second=(await expense({totalMinor:200,description:'Previous month'})).body.expenseId;const third=(await expense({totalMinor:300,description:'Voided'})).body.expenseId;
     await pool.query("UPDATE expenses SET created_at='2026-10-19T12:00:00Z' WHERE id=ANY($1::uuid[])",[[first,third]]);

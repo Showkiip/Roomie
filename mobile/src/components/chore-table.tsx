@@ -13,8 +13,7 @@ export function ChoreTable({ chores, members, onOpen }: { chores: Chore[]; membe
   const name = (ids: string[]) => ids.map(id => members.find(m => m.id === id)?.displayName ?? 'Roommate').join(' + ') || 'Anyone';
   const rows = chorePlanRows(chores);
   return <View style={{ gap: 10 }}>
-    <Text style={styles.section}>Household chore table</Text>
-    <Text style={styles.muted}>One row per chore, including completed work. Tap a row to finish, comment or arrange cover.</Text>
+    <Text style={styles.section}>Chore overview</Text>
     <View onLayout={event => setTableWidth(Math.max(340, Math.floor(event.nativeEvent.layout.width) - 2))} style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 18, overflow: 'hidden', backgroundColor: 'white' }}>
       <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexGrow: 1 }}>
         <View style={{ width: tableWidth }}>

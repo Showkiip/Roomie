@@ -8,16 +8,28 @@ are no longer the active project. Their original code remains in Git history.
 
 ## Use it
 
-- **Home > Bought things for home?** or **Shared expenses > Scan receipt & split equally**:
-  choose **Scan or upload receipt**, take a photo or choose from the gallery,
-  inspect the photo, then explicitly tap **Read receipt**. Review/edit the items,
-  detected store name, payer and printed total. Select the roommates and confirm
-  the exact equal split. Reading a photo does not save an expense.
-- **Shared expenses > Receipt +**: scan/upload or enter items, then share the
+- **Home > Smart receipt** or **Shared expenses > Receipt +**:
+  enter a receipt name, select **only the roommates who joined**, and choose who
+  paid. Nobody is selected by default. Tap **Continue**, then choose **Upload receipt image** for an image
+  on your device, **Scan receipt with camera** for a paper receipt, or **Enter receipt
+  manually**. Uploading an image does not request camera access. With AI enabled,
+  taking or choosing a photo sends it for AI
+  reading and automatically saves equal shares when the detected items match
+  the printed total. No item claims or second confirmation are needed.
+  A party with three participants in a five-person apartment is split three ways;
+  the other two receive no share. The payer can be outside the selected group.
+  Roomie records debts to the payer; it does not transfer actual money.
+- If the printed total is unreadable or does not match, automatic saving pauses.
+  Correct the items/total and use **Save split**. Manual
+  entry remains available without AI. A success screen shows the exact recorded
+  shares; the saved receipt and items appear in shared expense history.
+- **Shared expenses > Split receipt by items**: scan/upload or enter items, then share the
   receipt draft. Each roommate claims only their own items. The creator finalizes
   by claimed items or splits equally. The saved expense retains its item history.
 - Both flows work with manual item entry when AI is unavailable. Currency
   mismatches and printed-total mismatches require review before saving.
+  Upload and camera preview remain available without AI; no automatic financial
+  entry is created from those previews.
 
 ## Configure AI on the existing backend
 
@@ -37,14 +49,16 @@ provider. For the previous OpenAI reader, use `RECEIPT_PROVIDER=openai` and
 continues using the existing OpenAI configuration independently.
 
 No key belongs in the mobile `.env` or Git. The receipt screen identifies the
-provider before upload. Only **Read receipt** sends the selected photo; camera
-capture and gallery selection stay local. Scan photos are not saved to Roomie's
+provider before upload. In the smart flow, taking or choosing a photo sends it
+immediately for reading and splitting with the previously selected roommates.
+In the item-claim flow, only **Read receipt** sends the selected photo.
+Scan photos are not saved to Roomie's
 database. Providers are requested not to store the interaction (`store: false`).
 The separately saved reference-photo feature remains independent of scanning.
 
 JPEG, PNG and WebP images under 4 MB are accepted. The server authenticates the
 apartment session, validates item prices/currency and rate-limits scans. Final
-split amounts use integer arithmetic, not AI calculations; confirmation is
+split amounts use integer arithmetic, not AI calculations; saving is
 retry-safe and creates just one expense.
 
 ## Run after pulling
@@ -71,7 +85,9 @@ No separate Prisma API or teammate database is required.
 
 Backend tests cover provider selection, Gemini REST response parsing, sanitized
 failures, the existing OpenAI reader, scan validation, photo-read/no-save behavior,
-item claiming, exact equal/item splits, retries and apartment isolation. Mobile
+item claiming, exact equal/item splits, retries and apartment isolation. Automatic
+receipt tests cover a three-person party in a five-person household, unchanged
+balances for nonparticipants, concurrent retries and missing/mismatched totals. Mobile
 lint, TypeScript, unit tests and web export are part of the integration checks.
 Live Gemini/OpenAI extraction still needs a configured real key and receipt
 acceptance testing; mocked responses do not establish OCR accuracy. Physical-phone
