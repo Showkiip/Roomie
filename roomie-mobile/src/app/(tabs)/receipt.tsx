@@ -15,8 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { fetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
-import { loadSession } from '../session';
-
+import { useApartment } from '../../context/ApartmentContext';
 type ReceiptItem = {
   name: string;
   quantity: number | null;
@@ -33,6 +32,7 @@ type ReceiptData = {
 
 export default function ReceiptScreen() {
   const router = useRouter();
+  const { session } = useApartment();
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
@@ -205,7 +205,6 @@ async function saveReceipt() {
     return;
   }
 
-  const session = await loadSession();
 
   if (!session?.code || !session.memberId) {
     Alert.alert(
@@ -256,6 +255,10 @@ async function saveReceipt() {
     }
 
     setSavedReceiptId(newReceiptId);
+    setImageUri(null);
+    setReceipt(null);
+    setReceiptCurrency('Unknown');
+
 
     Alert.alert(
   'Receipt saved!',
@@ -294,9 +297,6 @@ async function saveReceipt() {
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} style={styles.backButton}>
-            <Text style={styles.backText}>‹ Back</Text>
-          </Pressable>
           <Text style={styles.brand}>ROOMIE</Text>
         </View>
 

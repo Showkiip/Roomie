@@ -39,8 +39,31 @@ type Receipt = {
   currency: string;
   total: number | string;
   status: string;
+  uploaderId: string;
   items: ReceiptItem[];
 };
+
+type Member = { id: string; name: string };
+
+// Mirrors the backend's integer-cent allocation, including leftover cents.
+function calculateShares(receipt: Receipt) {
+  const totals = new Map<string, number>();
+  let allocated = 0;
+  for (const item of receipt.items) {
+    const cents = Math.round(Number(item.totalPrice) * 100);
+    const claimants = [...new Set(item.claims.map(c => c.memberId))];
+    const participants = claimants.length ? claimants.sort() : [receipt.uploaderId];
+    const base = Math.floor(cents / participants.length);
+    const remainder = cents % participants.length;
+    participants.forEach((id, index) => {
+      totals.set(id, (totals.get(id) || 0) + base + (index < remainder ? 1 : 0));
+    });
+    allocated += cents;
+  }
+  const difference = Math.round(Number(receipt.total) * 100) - allocated;
+  if (difference > 0) totals.set(receipt.uploaderId, (totals.get(receipt.uploaderId) || 0) + difference);
+  return { totals, difference };
+}
 
 export default function ReceiptDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -51,6 +74,9 @@ export default function ReceiptDetailsScreen() {
   const [apartmentCode, setApartmentCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [paidById, setPaidById] = useState('');
+  const [finalizing, setFinalizing] = useState(false);
 
   const loadReceipt = useCallback(async () => {
     if (!id) {
@@ -85,6 +111,17 @@ export default function ReceiptDetailsScreen() {
       }
 
       setReceipt(data.receipt);
+      const moneyResponse = await fetch(
+        `${API_URL}/api/apartments/${encodeURIComponent(session.code)}/money`
+      );
+      const moneyData = await moneyResponse.json();
+      if (!moneyResponse.ok) {
+        throw new Error(moneyData.error || 'Could not load roommates.');
+      }
+      const list: Member[] = moneyData.members || [];
+      setMembers(list);
+      // Explicit payer selection is required; do not assume uploader paid.
+      setPaidById(current => list.some(m => m.id === current) ? current : '');
     } catch (error) {
       Alert.alert(
         'Could not load receipt',
@@ -152,6 +189,46 @@ export default function ReceiptDetailsScreen() {
     }
   }
 
+  async function finalizeReceipt() {
+    if (!receipt || !apartmentCode || !memberId || !paidById || finalizing || busyItemId) return;
+    if (receipt.status !== 'OPEN') return;
+    const { difference } = calculateShares(receipt);
+    if (difference < 0) {
+      Alert.alert('Check receipt', 'Product totals exceed the receipt total. Please correct the receipt before finalizing.');
+      return;
+    }
+    const payer = members.find(m => m.id === paidById);
+    if (!payer) return;
+    Alert.alert(
+      'Finalize receipt?',
+      `Paid by: ${payer.name}\nTotal: ${Number(receipt.total).toFixed(2)} ${receipt.currency}\n\nThis will create an expense and close product claims.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Finalize', onPress: async () => {
+          setFinalizing(true);
+          try {
+            const response = await fetch(
+              `${API_URL}/api/receipts/${encodeURIComponent(receipt.id)}/finalize`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ apartmentCode, memberId, paidById }),
+              }
+            );
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Could not finalize receipt.');
+            await loadReceipt();
+            Alert.alert('Receipt finalized', 'Expense created successfully. You can view it in Money.');
+          } catch (error) {
+            Alert.alert('Finalization failed', error instanceof Error ? error.message : 'Please try again.');
+          } finally {
+            setFinalizing(false);
+          }
+        } },
+      ]
+    );
+  }
+
   if (loading) {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -178,22 +255,9 @@ export default function ReceiptDetailsScreen() {
 
   const currency = receipt.currency || 'EUR';
 
-  const myTotal = receipt.items.reduce((sum, item) => {
-    const myClaim = item.claims.some(
-      (claim) => claim.memberId === memberId
-    );
-
-    if (!myClaim || item.claims.length === 0) {
-      return sum;
-    }
-
-    return (
-      sum +
-      Math.round(
-        (Number(item.totalPrice) / item.claims.length) * 100
-      ) / 100
-    );
-  }, 0);
+  const { totals: previewShares, difference } = calculateShares(receipt);
+  const myTotal = (previewShares.get(memberId) || 0) / 100;
+  const canFinalize = receipt.status === 'OPEN' && receipt.uploaderId === memberId;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -216,7 +280,7 @@ export default function ReceiptDetailsScreen() {
           <Text style={styles.summaryAmount}>
             {Number(receipt.total).toFixed(2)} {currency}
           </Text>
-          <Text style={styles.summaryLabel}>Your current claimed share</Text>
+          <Text style={styles.summaryLabel}>Your estimated final share</Text>
           <Text style={styles.myAmount}>
             {myTotal.toFixed(2)} {currency}
           </Text>
@@ -288,11 +352,41 @@ export default function ReceiptDetailsScreen() {
           );
         })}
 
-        <Text style={styles.footerNote}>
-          Unclaimed products are not assigned to anyone. The amounts shown are
-          estimates rounded to cents; final expense settlement will be handled
-          separately.
-        </Text>
+        <Text style={styles.sectionTitle}>Expense preview</Text>
+        <View style={styles.summary}>
+          {members.filter(m => (previewShares.get(m.id) || 0) > 0).map(m => (
+            <View key={m.id} style={styles.previewRow}>
+              <Text style={styles.productDetail}>{m.name}{m.id === memberId ? ' (You)' : ''}</Text>
+              <Text style={styles.productName}>{((previewShares.get(m.id) || 0) / 100).toFixed(2)} {currency}</Text>
+            </View>
+          ))}
+          {difference > 0 && <Text style={styles.productDetail}>
+            The { (difference / 100).toFixed(2) } {currency} difference between item totals and receipt total is assigned to the uploader.
+          </Text>}
+          {difference < 0 && <Text style={styles.unclaimed}>Product totals exceed receipt total. Finalization is unavailable.</Text>}
+          <Text style={styles.footerNote}>Unclaimed products are assigned to the uploader. Final amounts are calculated by the server.</Text>
+        </View>
+
+        {canFinalize && (
+          <View style={styles.summary}>
+            <Text style={styles.sectionTitle}>Who paid?</Text>
+            <Text style={styles.productDetail}>Select the roommate who paid for this receipt.</Text>
+            {members.map(m => (
+              <Pressable key={m.id} onPress={() => setPaidById(m.id)} style={[styles.payerOption, paidById === m.id && styles.payerSelected]} disabled={finalizing}>
+                <Text style={styles.productName}>{paidById === m.id ? '◉ ' : '○ '}{m.name}</Text>
+              </Pressable>
+            ))}
+            <Pressable
+              style={[styles.button, (!paidById || finalizing || busyItemId !== null || difference < 0) && styles.disabledButton]}
+              disabled={!paidById || finalizing || busyItemId !== null || difference < 0}
+              onPress={() => void finalizeReceipt()}
+            >
+              {finalizing ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>Finalize Receipt</Text>}
+            </Pressable>
+          </View>
+        )}
+        {receipt.status !== 'OPEN' && <Text style={styles.footerNote}>This receipt has been finalized. Product claims are closed.</Text>}
+        {receipt.status === 'OPEN' && !canFinalize && <Text style={styles.footerNote}>Only the person who uploaded this receipt can finalize it.</Text>}
       </ScrollView>
     </SafeAreaView>
   );
@@ -419,6 +513,23 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
+  },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginVertical: 6,
+  },
+  payerOption: {
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E4E6F0',
+    borderRadius: 12,
+    marginTop: 8,
+  },
+  payerSelected: {
+    borderColor: '#5146E5',
+    backgroundColor: '#F0EFFF',
   },
   footerNote: {
     color: '#77798D',

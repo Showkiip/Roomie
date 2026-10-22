@@ -16,9 +16,23 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { clearSession } from '../session';
+import { useApartment } from '../../context/ApartmentContext';
 
 const API_URL = "http://10.134.15.165:3000";
+
+type Currency = 'EUR' | 'CZK';
+
+function normalizeCurrency(value: unknown): Currency | null {
+  const raw = String(value ?? '').trim().toUpperCase();
+  if (['EUR', '€', 'EURO', 'EUROS'].includes(raw)) return 'EUR';
+  if (['CZK', 'KČ', 'KČ.', 'KC', 'CZ', 'CZECH KORUNA'].includes(raw)) return 'CZK';
+  return null;
+}
+
+function formatMoney(amount: number | string, currency: Currency) {
+  const value = Number(amount);
+  return currency === 'EUR' ? `€${value.toFixed(2)}` : `${value.toFixed(2)} Kč`;
+}
 
 type Member = {
   id: string;
@@ -40,6 +54,7 @@ type Contribution = {
 };
 
 type ContributionRequest = {
+  currency?: string;
   id: string;
   title: string;
   targetAmount: number;
@@ -50,6 +65,7 @@ type ContributionRequest = {
 };
 
 type Expense = {
+  currency?: string;
   id: string;
   title: string;
   amount: number;
@@ -115,7 +131,7 @@ export default function MoneyScreen() {
       style: 'destructive',
       onPress: async () => {
         try {
-          await clearSession();
+          await logout();
           router.replace('/');
         } catch {
           Alert.alert('Error', 'Could not clear your saved session.');
@@ -124,29 +140,25 @@ export default function MoneyScreen() {
     },
   ]);
 }
+  
+const {
+  session,
+  loading: sessionLoading,
+  logout,
+} = useApartment();
 
-  const params = useLocalSearchParams<{
-    code: string;
-    apartmentName: string;
-    memberId: string;
-    memberName: string;
-  }>();
+const code = session?.code ?? '';
+const apartmentName = session?.apartmentName ?? '';
+const memberId = session?.memberId ?? '';
+const memberName = session?.memberName ?? '';
 
-  const code = Array.isArray(params.code) ? params.code[0] : params.code;
-  const apartmentName = Array.isArray(params.apartmentName)
-    ? params.apartmentName[0]
-    : params.apartmentName;
-  const memberId = Array.isArray(params.memberId)
-    ? params.memberId[0]
-    : params.memberId;
-  const memberName = Array.isArray(params.memberName)
-    ? params.memberName[0]
-    : params.memberName;
+  
 
   const [data, setData] = useState<MoneyData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [selectedCurrency, setSelectedCurrency] = useState<Currency>('EUR');
 
   const [showExpenseForm, setShowExpenseForm] = useState(false);
   const [showContributionForm, setShowContributionForm] = useState(false);
@@ -169,48 +181,53 @@ export default function MoneyScreen() {
     'expenses',
   );
 
-  const loadMoney = useCallback(async (showSpinner = true) => {
-    if (!code) {
-      setLoading(false);
-      Alert.alert('Missing apartment', 'Please return and open your apartment again.');
-      return;
+  
+const loadMoney = useCallback(async (showSpinner = true) => {
+  // Wait until the apartment session is available
+  if (!code || !memberId) {
+    setLoading(false);
+    setRefreshing(false);
+    return;
+  }
+
+  if (showSpinner) setLoading(true);
+
+  try {
+    const response = await fetch(
+      `${API_URL}/api/apartments/${encodeURIComponent(code)}/money`,
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || 'Could not load apartment finances.');
     }
 
-    if (showSpinner) setLoading(true);
+    setData(result);
 
-    try {
-      const response = await fetch(
-        `${API_URL}/api/apartments/${encodeURIComponent(code)}/money`,
-      );
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || 'Could not load apartment finances.');
-      }
-
-      setData(result);
-
-      if (result.members?.length && !paidById) {
-        setPaidById(memberId || result.members[0].id);
-      }
-    } catch (error) {
-      Alert.alert(
-        'Could not load Money',
-        error instanceof Error
-          ? error.message
-          : 'Check your connection and try again.',
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+    if (result.members?.length && !paidById) {
+      setPaidById(memberId || result.members[0].id);
     }
-  }, [code, memberId, paidById]);
+  } catch (error) {
+    Alert.alert(
+      'Could not load Money',
+      error instanceof Error
+        ? error.message
+        : 'Check your connection and try again.',
+    );
+  } finally {
+    setLoading(false);
+    setRefreshing(false);
+  }
+}, [code, memberId, paidById]);
+
 
   useFocusEffect(
   useCallback(() => {
-    loadMoney(false);
-  }, [loadMoney]),
+    if (!sessionLoading && code && memberId) {
+      loadMoney();
+    }
+  }, [sessionLoading, code, memberId, loadMoney])
 );
 
   function updateCustomShare(id: string, value: string) {
@@ -254,7 +271,7 @@ export default function MoneyScreen() {
       if (Math.round(sharesTotal * 100) !== Math.round(amount * 100)) {
         Alert.alert(
           'Amounts do not match',
-          `The roommate shares total €${sharesTotal.toFixed(2)}, but the expense is €${amount.toFixed(2)}.`,
+          `The roommate shares total ${formatMoney(sharesTotal, selectedCurrency)}, but the expense is ${formatMoney(amount, selectedCurrency)}.`,
         );
         return;
       }
@@ -272,6 +289,7 @@ export default function MoneyScreen() {
             title: expenseTitle.trim(),
             amount,
             paidById,
+            currency: selectedCurrency,
             splitType,
             ...(splitType === 'CUSTOM' ? { customShares: shares } : {}),
           }),
@@ -389,6 +407,7 @@ async function deleteReceipt(receiptId: string) {
             title: requestTitle.trim(),
             targetAmount: amount,
             createdById: memberId,
+            currency: selectedCurrency,
           }),
         },
       );
@@ -465,52 +484,34 @@ async function deleteReceipt(receiptId: string) {
     }
   }
 
-  function formatCurrency(amount: number) {
-    return `€${Number(amount).toFixed(2)}`;
-  }
-
-  const totalExpenses =
-  (data?.expenses ?? []).reduce(
-    (sum, expense) => sum + Number(expense.amount),
-    0,
-  ) +
-  (data?.receipts ?? []).reduce(
-    (sum, receipt) =>
-      sum +
-      (receipt.currency === 'EUR' ? Number(receipt.total) : 0),
-    0,
+  // Only expenses are included in spending totals. A finalized receipt
+  // already creates an expense, so adding receipt totals would double-count it.
+  const visibleExpenses = (data?.expenses ?? []).filter(
+    (expense) =>
+      normalizeCurrency(expense.currency ?? 'EUR') === selectedCurrency &&
+      expense.shares.length > 0,
+  );
+  const visibleReceipts = (data?.receipts ?? []).filter(
+    (receipt) => normalizeCurrency(receipt.currency) === selectedCurrency,
+  );
+  const visibleRequests = (data?.contributionRequests ?? []).filter(
+    (request) => normalizeCurrency(request.currency ?? 'EUR') === selectedCurrency,
   );
 
-const myExpenses =
-  (data?.expenses ?? []).reduce((sum, expense) => {
+  const totalExpenses = visibleExpenses.reduce(
+    (sum, expense) => sum + Number(expense.amount),
+    0,
+  );
+  const myExpenses = visibleExpenses.reduce((sum, expense) => {
     const myShare = expense.shares
       .filter((share) => share.memberId === memberId)
       .reduce((shareSum, share) => shareSum + Number(share.amount), 0);
-
     return sum + myShare;
-  }, 0) +
-  (data?.receipts ?? []).reduce((receiptSum, receipt) => {
-    if (receipt.currency !== 'EUR') return receiptSum;
-
-    const myReceiptShare = receipt.items.reduce((itemSum, item) => {
-      const claimCount = item.claims.length;
-      const claimedByMe = item.claims.some(
-        (claim) => claim.memberId === memberId,
-      );
-
-      if (!claimedByMe || claimCount === 0) return itemSum;
-
-      return itemSum + Number(item.totalPrice) / claimCount;
-    }, 0);
-
-    return receiptSum + myReceiptShare;
   }, 0);
-
-  const totalRemaining =
-    data?.contributionRequests.reduce(
-      (sum, request) => sum + request.remainingAmount,
-      0,
-    ) ?? 0;
+  const totalRemaining = visibleRequests.reduce(
+    (sum, request) => sum + Number(request.remainingAmount),
+    0,
+  );
 
   if (loading && !data) {
     return (
@@ -546,8 +547,7 @@ const myExpenses =
    <Pressable
   style={styles.accountButton}
   onPress={() => {
-    Alert.alert('Button works', 'Opening Smart Receipt...');
-    router.push('/receipt' as never);
+    router.push('/(tabs)/receipt' as never);
   }}
 >
   <Text style={styles.accountButtonText}>📷 Receipt</Text>
@@ -575,19 +575,32 @@ const myExpenses =
         </Text>
 
         
-<View style={styles.summaryCard}>
+ <View style={styles.currencySwitcher}>
+   {(['EUR', 'CZK'] as Currency[]).map((currency) => (
+     <Pressable
+       key={currency}
+       onPress={() => setSelectedCurrency(currency)}
+       style={[styles.currencyOption, selectedCurrency === currency && styles.currencyOptionActive]}
+     >
+       <Text style={[styles.currencyOptionText, selectedCurrency === currency && styles.currencyOptionTextActive]}>
+         {currency === 'EUR' ? '€ EUR' : 'Kč CZK'}
+       </Text>
+     </Pressable>
+   ))}
+ </View>
+ <View style={styles.summaryCard}>
   <Text style={styles.summaryLabel}>
     Total apartment expenses
   </Text>
   <Text style={styles.summaryAmount}>
-    {formatCurrency(totalExpenses)}
+    {formatMoney(totalExpenses, selectedCurrency)}
   </Text>
 
   <View style={styles.summaryDivider} />
 
   <Text style={styles.summaryLabel}>Your expenses</Text>
   <Text style={styles.summaryAmount}>
-    {formatCurrency(myExpenses)}
+    {formatMoney(myExpenses, selectedCurrency)}
   </Text>
 
   <View style={styles.summaryDivider} />
@@ -605,7 +618,7 @@ const myExpenses =
         Contribution target left
       </Text>
       <Text style={styles.smallSummaryValue}>
-        {formatCurrency(totalRemaining)}
+        {formatMoney(totalRemaining, selectedCurrency)}
       </Text>
     </View>
   </View>
@@ -656,7 +669,7 @@ const myExpenses =
 
             {showExpenseForm && (
               <View style={styles.formCard}>
-                <Text style={styles.sectionHeading}>New expense</Text>
+                <Text style={styles.sectionHeading}>New expense · {selectedCurrency}</Text>
 
                 <Text style={styles.inputLabel}>EXPENSE NAME</Text>
                 <TextInput
@@ -667,7 +680,7 @@ const myExpenses =
                   onChangeText={setExpenseTitle}
                 />
 
-                <Text style={styles.inputLabel}>TOTAL AMOUNT (€)</Text>
+                <Text style={styles.inputLabel}>TOTAL AMOUNT ({selectedCurrency})</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="0.00"
@@ -785,9 +798,14 @@ const myExpenses =
               </View>
             )}
             <Text style={styles.sectionHeading}>Smart Receipt Claims</Text>
+            {(data?.receipts ?? []).some((receipt) => !normalizeCurrency(receipt.currency)) && (
+              <Text style={styles.helper}>
+                Some older receipts have an unrecognized currency and are hidden until corrected.
+              </Text>
+            )}
 
-{data?.receipts?.length ? (
-  data.receipts.map((receipt) => (
+{visibleReceipts.length ? (
+  visibleReceipts.map((receipt) => (
     <View key={receipt.id} style={styles.listCard}>
       <View style={styles.expenseHeader}>
         <View style={styles.flex}>
@@ -805,8 +823,7 @@ const myExpenses =
         </View>
 
         <Text style={styles.expenseAmount}>
-          {receipt.currency === 'EUR' ? '€' : `${receipt.currency} `}
-          {Number(receipt.total).toFixed(2)}
+          {formatMoney(receipt.total, selectedCurrency)}
         </Text>
       </View>
 
@@ -830,15 +847,13 @@ const myExpenses =
                 <Text style={styles.muted}>
                   Qty: {Number(item.quantity)}
                   {' · '}
-                  {receipt.currency === 'EUR' ? '€' : `${receipt.currency} `}
-                  {Number(item.totalPrice).toFixed(2)}
+                  {formatMoney(item.totalPrice, selectedCurrency)}
                 </Text>
               </View>
 
               {item.claims.length > 0 && (
                 <Text style={styles.shareResultAmount}>
-                  {receipt.currency === 'EUR' ? '€' : `${receipt.currency} `}
-                  {claimedAmount.toFixed(2)} each
+                  {formatMoney(claimedAmount, selectedCurrency)} each
                 </Text>
               )}
             </View>
@@ -866,7 +881,7 @@ const myExpenses =
   onPress={() => router.push(`/receipt/${receipt.id}` as never)}
 >
   <Text style={styles.secondaryButtonText}>
-    View receipt and edit claims
+    {receipt.status === 'OPEN' ? 'View receipt and edit claims' : 'View finalized receipt'}
   </Text>
 </Pressable>
 
@@ -898,7 +913,7 @@ const myExpenses =
 <Text style={styles.sectionHeading}>Previous expenses</Text>
 
 {/* Regular expenses */}
-{(data?.expenses ?? []).map((expense) => (
+{visibleExpenses.map((expense) => (
   <View key={`expense-${expense.id}`} style={styles.listCard}>
     <View style={styles.expenseHeader}>
       <View style={styles.flex}>
@@ -914,7 +929,7 @@ const myExpenses =
       </View>
 
       <Text style={styles.expenseAmount}>
-        {formatCurrency(expense.amount)}
+        {formatMoney(expense.amount, selectedCurrency)}
       </Text>
     </View>
 
@@ -932,7 +947,7 @@ const myExpenses =
           {share.member?.name || 'Roommate'}
         </Text>
         <Text style={styles.shareResultAmount}>
-          {formatCurrency(Number(share.amount))}
+          {formatMoney(Number(share.amount), selectedCurrency)}
         </Text>
       </View>
     ))}
@@ -940,7 +955,7 @@ const myExpenses =
 ))}
 
 {/* Receipt history summaries */}
-{(data?.receipts ?? []).map((receipt) => {
+{visibleReceipts.map((receipt) => {
   const claimedItems = receipt.items.filter(
     (item) => item.claims.length > 0,
   );
@@ -977,8 +992,7 @@ const myExpenses =
         </View>
 
         <Text style={styles.expenseAmount}>
-          {receipt.currency === 'EUR' ? '€' : `${receipt.currency} `}
-          {Number(receipt.total).toFixed(2)}
+          {formatMoney(receipt.total, selectedCurrency)}
         </Text>
       </View>
 
@@ -997,8 +1011,8 @@ const myExpenses =
 })}
 
 {/* Empty state */}
-{(data?.expenses.length ?? 0) === 0 &&
-  (data?.receipts.length ?? 0) === 0 && (
+{visibleExpenses.length === 0 &&
+  visibleReceipts.length === 0 && (
     <View style={styles.emptyCard}>
       <Text style={styles.emptyTitle}>No expenses yet</Text>
       <Text style={styles.muted}>
@@ -1022,7 +1036,7 @@ const myExpenses =
 
             {showContributionForm && (
               <View style={styles.formCard}>
-                <Text style={styles.sectionHeading}>New contribution target</Text>
+                <Text style={styles.sectionHeading}>New contribution target · {selectedCurrency}</Text>
 
                 <Text style={styles.inputLabel}>WHAT IS IT FOR?</Text>
                 <TextInput
@@ -1033,7 +1047,7 @@ const myExpenses =
                   onChangeText={setRequestTitle}
                 />
 
-                <Text style={styles.inputLabel}>TARGET AMOUNT (€)</Text>
+                <Text style={styles.inputLabel}>TARGET AMOUNT ({selectedCurrency})</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="100.00"
@@ -1059,8 +1073,8 @@ const myExpenses =
 
             <Text style={styles.sectionHeading}>Contribution targets</Text>
 
-            {data?.contributionRequests.length ? (
-              data.contributionRequests.map((request) => {
+            {visibleRequests.length ? (
+              visibleRequests.map((request) => {
                 const progress =
                   request.targetAmount > 0
                     ? Math.min(
@@ -1078,10 +1092,10 @@ const myExpenses =
 
                     <View style={styles.progressLabels}>
                       <Text style={styles.progressAmount}>
-                        {formatCurrency(request.contributedAmount)} collected
+                        {formatMoney(request.contributedAmount, selectedCurrency)} collected
                       </Text>
                       <Text style={styles.muted}>
-                        of {formatCurrency(request.targetAmount)}
+                        of {formatMoney(request.targetAmount, selectedCurrency)}
                       </Text>
                     </View>
 
@@ -1096,7 +1110,7 @@ const myExpenses =
 
                     <Text style={styles.remainingText}>
                       {request.remainingAmount > 0
-                        ? `${formatCurrency(request.remainingAmount)} remaining`
+                        ? `${formatMoney(request.remainingAmount, selectedCurrency)} remaining`
                         : 'Target reached!'}
                     </Text>
 
@@ -1106,14 +1120,14 @@ const myExpenses =
                           {contribution.member?.name || 'Roommate'}
                         </Text>
                         <Text style={styles.shareResultAmount}>
-                          {formatCurrency(contribution.amount)}
+                          {formatMoney(contribution.amount, selectedCurrency)}
                         </Text>
                       </View>
                     ))}
 
                     {request.remainingAmount > 0 && (
                       <View style={styles.contributeBox}>
-                        <Text style={styles.inputLabel}>YOUR CONTRIBUTION (€)</Text>
+                        <Text style={styles.inputLabel}>YOUR CONTRIBUTION ({selectedCurrency})</Text>
                         <TextInput
                           style={styles.input}
                           placeholder="e.g. 20.00"
@@ -1208,6 +1222,30 @@ const styles = StyleSheet.create({
     color: '#737B8C',
     marginTop: 6,
     marginBottom: 20,
+  },
+  currencySwitcher: {
+    flexDirection: 'row',
+    backgroundColor: '#EAECF4',
+    borderRadius: 14,
+    padding: 4,
+    marginBottom: 16,
+  },
+  currencyOption: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderRadius: 11,
+  },
+  currencyOptionActive: {
+    backgroundColor: '#FFFFFF',
+    elevation: 2,
+  },
+  currencyOptionText: {
+    color: '#737B8C',
+    fontWeight: '700',
+  },
+  currencyOptionTextActive: {
+    color: '#4F46E5',
   },
   summaryCard: {
     backgroundColor: '#4F46E5',

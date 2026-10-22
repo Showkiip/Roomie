@@ -182,6 +182,7 @@ app.post("/api/apartments/join", async (req, res) => {
 
 // -------------------- Get Money Dashboard --------------------
 
+
 app.get("/api/apartments/:code/money", async (req, res) => {
   try {
     const code = req.params.code.trim().toUpperCase();
@@ -221,32 +222,35 @@ app.get("/api/apartments/:code/money", async (req, res) => {
           },
         },
         receipts: {
-  orderBy: { createdAt: "desc" },
-  include: {
-    uploader: {
-      select: { id: true, name: true },
-    },
-    items: {
-      orderBy: { createdAt: "asc" },
-      include: {
-        claims: {
+          orderBy: { createdAt: "desc" },
           include: {
-            member: {
+            uploader: {
               select: { id: true, name: true },
+            },
+            items: {
+              orderBy: { createdAt: "asc" },
+              include: {
+                claims: {
+                  include: {
+                    member: {
+                      select: { id: true, name: true },
+                    },
+                  },
+                },
+              },
             },
           },
         },
       },
-    },
-  },
-},
-      },
     });
 
     if (!apartment) {
-      return res.status(404).json({ error: "Apartment not found." });
+      return res.status(404).json({
+        error: "Apartment not found.",
+      });
     }
 
+    // Format expenses without changing existing structures.
     const expenses = apartment.expenses.map((expense) => {
       const shares = expense.shares.map((share) => ({
         ...share,
@@ -257,14 +261,17 @@ app.get("/api/apartments/:code/money", async (req, res) => {
 
       if (expense.contributionRequest) {
         const request = expense.contributionRequest;
+
         const contributedCents = request.contributions.reduce(
           (sum, item) => sum + toCents(item.amount),
           0
         );
+
         const targetCents = toCents(request.targetAmount);
 
         contributionRequest = {
           ...request,
+          currency: expense.currency,
           targetAmount: formatAmount(targetCents),
           contributedAmount: formatAmount(contributedCents),
           remainingAmount: formatAmount(
@@ -279,6 +286,7 @@ app.get("/api/apartments/:code/money", async (req, res) => {
 
       return {
         ...expense,
+        currency: expense.currency || "EUR",
         amount: Number(expense.amount),
         shares,
         contributionRequest,
@@ -291,10 +299,12 @@ app.get("/api/apartments/:code/money", async (req, res) => {
           (sum, item) => sum + toCents(item.amount),
           0
         );
+
         const targetCents = toCents(request.targetAmount);
 
         return {
           ...request,
+          currency: request.currency || "EUR",
           targetAmount: formatAmount(targetCents),
           contributedAmount: formatAmount(contributedCents),
           remainingAmount: formatAmount(
@@ -307,30 +317,93 @@ app.get("/api/apartments/:code/money", async (req, res) => {
         };
       }
     );
-    const receipts = apartment.receipts.map((receipt) => ({
-  ...receipt,
-  total: Number(receipt.total),
-  items: receipt.items.map((item) => ({
-    ...item,
-    quantity: Number(item.quantity),
-    unitPrice: Number(item.unitPrice),
-    totalPrice: Number(item.totalPrice),
-  })),
-}));
 
-    res.json({
+    const receipts = apartment.receipts.map((receipt) => ({
+      ...receipt,
+      currency: receipt.currency || "EUR",
+      total: Number(receipt.total),
+      items: receipt.items.map((item) => ({
+        ...item,
+        quantity: Number(item.quantity),
+        unitPrice: Number(item.unitPrice),
+        totalPrice: Number(item.totalPrice),
+      })),
+    }));
+
+    // Separate records by currency.
+    const currencyAccounts = {};
+
+    for (const currency of ["EUR", "CZK"]) {
+      const currencyExpenses = expenses.filter(
+        (expense) => expense.currency === currency
+      );
+
+      const currencyRequests = contributionRequests.filter(
+        (request) => request.currency === currency
+      );
+
+      const currencyReceipts = receipts.filter(
+        (receipt) => receipt.currency === currency
+      );
+
+      // Calculate each member's net expense balance.
+      // Positive = owed to member; negative = member owes.
+      const memberBalances = apartment.members.map((member) => {
+        let paidCents = 0;
+        let shareCents = 0;
+
+        for (const expense of currencyExpenses) {
+          if (expense.paidById === member.id) {
+            paidCents += toCents(expense.amount);
+          }
+
+          for (const share of expense.shares) {
+            if (share.memberId === member.id) {
+              shareCents += toCents(share.amount);
+            }
+          }
+        }
+
+        return {
+          memberId: member.id,
+          memberName: member.name,
+          paidAmount: formatAmount(paidCents),
+          shareAmount: formatAmount(shareCents),
+          netBalance: formatAmount(paidCents - shareCents),
+        };
+      });
+
+      currencyAccounts[currency] = {
+        currency,
+        expenses: currencyExpenses,
+        contributionRequests: currencyRequests,
+        receipts: currencyReceipts,
+        memberBalances,
+      };
+    }
+
+    return res.json({
       apartment: {
         id: apartment.id,
         name: apartment.name,
         code: apartment.code,
       },
       members: apartment.members,
+
+      // Keep existing fields for compatibility.
       expenses,
       contributionRequests,
       receipts,
+
+      // New currency-separated data.
+      currencyAccounts,
     });
   } catch (error) {
-    return errorResponse(res, error, "Could not load Money dashboard.");
+    return errorResponse(
+      res,
+      error,
+      "Could not load Money dashboard."
+    );
   }
 });
 
@@ -339,8 +412,19 @@ app.get("/api/apartments/:code/money", async (req, res) => {
 app.post("/api/apartments/:code/expenses", async (req, res) => {
   try {
     const code = req.params.code.trim().toUpperCase();
-    const { title, amount, paidById, splitType = "EQUAL", customShares } =
-      req.body;
+    const {
+  title,
+  amount,
+  paidById,
+  splitType = "EQUAL",
+  customShares,
+  currency = "EUR",
+} = req.body;
+if (!["EUR", "CZK"].includes(currency)) {
+  return res.status(400).json({
+    error: "Currency must be EUR or CZK.",
+  });
+}
 
     if (typeof title !== "string" || !title.trim()) {
       return res.status(400).json({ error: "Expense title is required." });
@@ -462,6 +546,7 @@ app.post("/api/apartments/:code/expenses", async (req, res) => {
       data: {
         title: title.trim(),
         amount: formatAmount(totalCents),
+        currency,
         splitType,
         apartmentId: apartment.id,
         paidById: payer.id,
@@ -498,7 +583,18 @@ app.post(
   async (req, res) => {
     try {
       const code = req.params.code.trim().toUpperCase();
-      const { title, targetAmount, createdById } = req.body;
+      const {
+  title,
+  targetAmount,
+  createdById,
+  currency = "EUR",
+} = req.body;
+
+if (!["EUR", "CZK"].includes(currency)) {
+  return res.status(400).json({
+    error: "Currency must be EUR or CZK.",
+  });
+}
       const targetCents = parseCents(targetAmount);
 
       if (typeof title !== "string" || !title.trim()) {
@@ -537,6 +633,7 @@ app.post(
           data: {
             title: title.trim(),
             amount: formatAmount(targetCents),
+            currency,
             splitType: "CUSTOM",
             apartmentId: apartment.id,
             paidById: creator.id,
@@ -547,6 +644,7 @@ app.post(
           data: {
             title: title.trim(),
             targetAmount: formatAmount(targetCents),
+            currency,
             apartmentId: apartment.id,
             createdById: creator.id,
             expenseId: expense.id,
@@ -799,6 +897,154 @@ app.post(
   }
 );
 
+
+
+async function matchShoppingItemsWithGemini(shoppingItems, receiptItems) {
+  if (!shoppingItems.length || !receiptItems.length) {
+    return [];
+  }
+
+  console.log("\n===== GEMINI SHOPPING MATCH START =====");
+
+  console.log(
+    "Shopping items:",
+    JSON.stringify(shoppingItems, null, 2)
+  );
+
+  console.log(
+    "Receipt items:",
+    JSON.stringify(receiptItems, null, 2)
+  );
+
+  const interaction = await gemini.interactions.create({
+    model: "gemini-3.8-flash",
+    input: [
+      {
+        type: "text",
+        text: `
+You are a multilingual product-matching assistant for
+a shared apartment shopping application.
+
+Your ONLY task is to identify which receipt products
+correspond to products on the shopping list.
+
+Shopping list:
+${JSON.stringify(
+  shoppingItems.map((item) => ({
+    id: item.id,
+    name: item.name,
+    quantity: item.quantity,
+  }))
+)}
+
+Receipt products:
+${JSON.stringify(
+  receiptItems.map((item) => ({
+    id: item.id,
+    name: item.name,
+    quantity: Number(item.quantity),
+  }))
+)}
+
+MATCHING RULES:
+
+1. Match products by their meaning, not exact spelling.
+
+2. Translate Czech, English, and other languages
+   when necessary.
+
+3. Ignore irrelevant descriptions such as weight,
+   packaging size, and supermarket abbreviations,
+   unless they distinguish different products.
+
+4. Examples:
+   - "Donut" matches "Donut s polevou čokoládovou | 55 g"
+   - "Milk" matches "Mléko polotučné"
+   - "Bread" matches "Chléb"
+   - "Eggs" matches "Vejce"
+
+5. A general shopping item can match a more specific product.
+   Example: "Donut" can match "Chocolate Donut".
+
+6. Do not match unrelated products.
+   Example: "Chocolate" must not automatically
+   match "Chocolate Donut".
+
+7. Match products regardless of which roommate added
+   the shopping item or uploaded the receipt.
+
+8. Partial purchases are allowed.
+   If the shopping list requests 3 donuts and
+   the receipt contains 2 donuts, return the match.
+
+9. Do NOT calculate remaining quantities.
+   The backend handles quantity calculations.
+
+10. Each receipt item can match at most one shopping item.
+    Each shopping item can match at most one receipt item
+    in this response.
+
+11. Return only exact IDs from the supplied data.
+
+12. If there is no reasonable match, return an empty array.
+
+Return ONLY valid JSON:
+{
+  "matches": [
+    {
+      "shoppingItemId": "shopping item ID",
+      "receiptItemId": "receipt product ID"
+    }
+  ]
+}
+        `,
+      },
+    ],
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: {
+        type: "object",
+        properties: {
+          matches: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                shoppingItemId: { type: "string" },
+                receiptItemId: { type: "string" },
+              },
+              required: ["shoppingItemId", "receiptItemId"],
+            },
+          },
+        },
+        required: ["matches"],
+      },
+    },
+  });
+
+  if (!interaction.output_text) {
+    throw new Error("Gemini returned no shopping matches.");
+  }
+
+  console.log(
+    "Raw Gemini response:",
+    interaction.output_text
+  );
+
+  const result = JSON.parse(interaction.output_text);
+
+  console.log(
+    "Gemini proposed matches:",
+    JSON.stringify(result.matches, null, 2)
+  );
+
+  console.log("===== GEMINI SHOPPING MATCH END =====\n");
+
+  return Array.isArray(result.matches) ? result.matches : [];
+}
+
+
 app.post("/api/receipts/read", upload.single("receipt"), async (req, res) => {
   console.log("RECEIPT REQUEST RECEIVED");
   try {
@@ -921,6 +1167,276 @@ return res.json({
 });
 
  // -------------------- Smart Receipt: Product Claims --------------------
+
+app.post("/api/receipts/:id/finalize", async (req, res) => {
+  try {
+    const { apartmentCode, memberId, paidById } = req.body;
+
+    if (
+      typeof apartmentCode !== "string" ||
+      !apartmentCode.trim() ||
+      typeof memberId !== "string" ||
+      typeof paidById !== "string"
+    ) {
+      return res.status(400).json({
+        error: "Apartment code, member ID, and payer are required.",
+      });
+    }
+
+    const receipt = await prisma.receipt.findUnique({
+      where: { id: req.params.id },
+      include: {
+        apartment: {
+          include: { members: true },
+        },
+        items: {
+          include: {
+            claims: true,
+          },
+        },
+      },
+    });
+
+    if (!receipt) {
+      return res.status(404).json({
+        error: "Receipt not found.",
+      });
+    }
+
+    if (
+      receipt.apartment.code !==
+      apartmentCode.trim().toUpperCase()
+    ) {
+      return res.status(403).json({
+        error: "Receipt belongs to another apartment.",
+      });
+    }
+
+    if (receipt.uploaderId !== memberId) {
+      return res.status(403).json({
+        error: "Only the receipt uploader can finalize it.",
+      });
+    }
+
+    if (receipt.status !== "OPEN") {
+      return res.status(409).json({
+        error: "This receipt has already been finalized.",
+      });
+    }
+
+    const payer = receipt.apartment.members.find(
+      (member) => member.id === paidById
+    );
+
+    if (!payer) {
+      return res.status(400).json({
+        error: "Select a valid roommate who paid.",
+      });
+    }
+
+    const rawCurrency = String(receipt.currency || "")
+  .trim()
+  .toUpperCase();
+
+let currency;
+
+if (["EUR", "€", "EURO", "EUROS"].includes(rawCurrency)) {
+  currency = "EUR";
+} else if (
+  ["CZK", "KČ", "KČ.", "KC", "CZ", "CZECH KORUNA"].includes(rawCurrency)
+) {
+  currency = "CZK";
+} else {
+  return res.status(400).json({
+    error: `Unsupported receipt currency: ${receipt.currency || "missing"}. Please correct the saved receipt currency.`,
+  });
+}
+
+    const totalCents = toCents(receipt.total);
+
+    if (!Number.isSafeInteger(totalCents) || totalCents <= 0) {
+      return res.status(400).json({
+        error: "Receipt total is invalid.",
+      });
+    }
+
+    const memberIds = new Set(
+      receipt.apartment.members.map((member) => member.id)
+    );
+
+    const sharesByMember = new Map();
+    let allocatedCents = 0;
+
+    for (const item of receipt.items) {
+      const itemCents = toCents(item.totalPrice);
+
+      if (
+        !Number.isSafeInteger(itemCents) ||
+        itemCents < 0
+      ) {
+        return res.status(400).json({
+          error: "Receipt contains an invalid product price.",
+        });
+      }
+
+      const claimants = [
+        ...new Set(
+          item.claims.map((claim) => claim.memberId)
+        ),
+      ];
+
+      if (claimants.some((id) => !memberIds.has(id))) {
+        return res.status(400).json({
+          error: "A product has an invalid claimant.",
+        });
+      }
+
+      // Unclaimed products belong to the uploader.
+      const participants = claimants.length
+        ? claimants.sort()
+        : [receipt.uploaderId];
+
+      const baseCents = Math.floor(
+        itemCents / participants.length
+      );
+
+      const remainder = itemCents % participants.length;
+
+      participants.forEach((id, index) => {
+        const amount =
+          baseCents + (index < remainder ? 1 : 0);
+
+        sharesByMember.set(
+          id,
+          (sharesByMember.get(id) || 0) + amount
+        );
+      });
+
+      allocatedCents += itemCents;
+    }
+
+    // Receipt totals may include taxes, bags or rounding
+    // not represented by individual scanned products.
+    const differenceCents = totalCents - allocatedCents;
+
+    if (differenceCents < 0) {
+      return res.status(400).json({
+        error:
+          "Product totals exceed the receipt total. Review the scanned prices before finalizing.",
+      });
+    }
+
+    if (differenceCents > 0) {
+      sharesByMember.set(
+        receipt.uploaderId,
+        (sharesByMember.get(receipt.uploaderId) || 0) +
+          differenceCents
+      );
+    }
+
+    const shares = [...sharesByMember.entries()]
+      .filter(([, cents]) => cents > 0)
+      .map(([memberId, cents]) => ({
+        memberId,
+        amount: formatAmount(cents),
+      }));
+
+    if (
+      shares.reduce(
+        (sum, share) => sum + toCents(share.amount),
+        0
+      ) !== totalCents
+    ) {
+      return res.status(400).json({
+        error: "Expense shares do not match receipt total.",
+      });
+    }
+
+    const result = await prisma.$transaction(
+      async (tx) => {
+        // Claim the OPEN receipt inside the transaction.
+        // A second simultaneous finalization cannot succeed.
+        const updated = await tx.receipt.updateMany({
+          where: {
+            id: receipt.id,
+            status: "OPEN",
+          },
+          data: {
+            status: "FINALIZED",
+          },
+        });
+
+        if (updated.count !== 1) {
+          throw new Error("RECEIPT_ALREADY_FINALIZED");
+        }
+
+        const expense = await tx.expense.create({
+          data: {
+            title: receipt.store
+              ? `Receipt - ${receipt.store}`
+              : "Smart Receipt",
+            amount: formatAmount(totalCents),
+            currency,
+            splitType: "CUSTOM",
+            apartmentId: receipt.apartmentId,
+            paidById: payer.id,
+            shares: {
+              create: shares,
+            },
+          },
+          include: {
+            paidBy: true,
+            shares: {
+              include: { member: true },
+            },
+          },
+        });
+
+        await tx.receipt.update({
+          where: { id: receipt.id },
+          data: {
+            expenseId: expense.id,
+          },
+        });
+
+        return expense;
+      },
+      { isolationLevel: "Serializable" }
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Receipt finalized successfully.",
+      expense: {
+        ...result,
+        amount: Number(result.amount),
+        shares: result.shares.map((share) => ({
+          ...share,
+          amount: Number(share.amount),
+        })),
+      },
+    });
+  } catch (error) {
+    if (error.message === "RECEIPT_ALREADY_FINALIZED") {
+      return res.status(409).json({
+        error: "This receipt has already been finalized.",
+      });
+    }
+
+    if (error.code === "P2034") {
+      return res.status(409).json({
+        error: "Receipt was updated. Please try again.",
+      });
+    }
+
+    console.error("Finalize receipt error:", error);
+
+    return res.status(500).json({
+      error: "Could not finalize receipt.",
+    });
+  }
+});
+
 
 app.post(
   "/api/receipts/:id/items/:itemId/claim",
@@ -1170,7 +1686,143 @@ app.post("/api/receipts", async (req, res) => {
       },
     });
 
-    return res.status(201).json({ success: true, receipt });
+    
+    
+    // Match receipt products to shopping items and track quantities.
+    // Receipt saving must succeed even if matching fails.
+    let shoppingMatches = [];
+    let shoppingMatchingStatus = "completed";
+
+    try {
+      const pendingShoppingItems = await prisma.shoppingItem.findMany({
+        where: {
+          apartmentId: apartment.id,
+          isPurchased: false,
+          manuallyCompleted: false,
+        },
+        select: {
+          id: true,
+          name: true,
+          quantity: true,
+          requiredQuantity: true,
+          purchasedQuantity: true,
+        },
+      });
+
+      if (pendingShoppingItems.length > 0) {
+        const proposedMatches = await matchShoppingItemsWithGemini(
+          pendingShoppingItems,
+          receipt.items
+        );
+
+        const validShoppingIds = new Set(
+          pendingShoppingItems.map((item) => item.id)
+        );
+
+        const receiptItemsById = new Map(
+          receipt.items.map((item) => [item.id, item])
+        );
+
+        const usedShoppingIds = new Set();
+        const usedReceiptIds = new Set();
+
+        for (const match of proposedMatches) {
+          if (
+            !match ||
+            !validShoppingIds.has(match.shoppingItemId) ||
+            !receiptItemsById.has(match.receiptItemId) ||
+            usedShoppingIds.has(match.shoppingItemId) ||
+            usedReceiptIds.has(match.receiptItemId)
+          ) {
+            continue;
+          }
+
+          const shoppingItem = pendingShoppingItems.find(
+            (item) => item.id === match.shoppingItemId
+          );
+
+          const receiptItem = receiptItemsById.get(match.receiptItemId);
+
+          const required = Number(shoppingItem.requiredQuantity);
+          const previouslyPurchased = Number(shoppingItem.purchasedQuantity);
+          const receiptQuantity = Number(receiptItem.quantity);
+
+          if (
+            !Number.isFinite(required) ||
+            required <= 0 ||
+            !Number.isFinite(receiptQuantity) ||
+            receiptQuantity <= 0
+          ) {
+            continue;
+          }
+
+          const remaining = Math.max(0, required - previouslyPurchased);
+          const quantityToApply = Math.min(remaining, receiptQuantity);
+          console.log("Shopping quantity calculation:", {
+  shoppingItemId: shoppingItem.id,
+  required,
+  previouslyPurchased,
+  receiptQuantity,
+  remaining,
+  quantityToApply,
+});
+
+          if (quantityToApply <= 0) continue;
+
+          const newPurchasedQuantity =
+            previouslyPurchased + quantityToApply;
+
+          const completed = newPurchasedQuantity >= required;
+
+          await prisma.$transaction(async (tx) => {
+            await tx.shoppingPurchase.create({
+              data: {
+                shoppingItemId: shoppingItem.id,
+                receiptItemId: receiptItem.id,
+                quantity: quantityToApply,
+              },
+            });
+
+            await tx.shoppingItem.update({
+              where: { id: shoppingItem.id },
+              data: {
+                purchasedQuantity: newPurchasedQuantity,
+                isPurchased: completed,
+                purchasedAt: completed ? new Date() : null,
+                matchedReceiptItemId: receiptItem.id,
+              },
+            });
+          });
+
+          usedShoppingIds.add(match.shoppingItemId);
+          usedReceiptIds.add(match.receiptItemId);
+
+          shoppingMatches.push({
+            shoppingItemId: shoppingItem.id,
+            receiptItemId: receiptItem.id,
+            purchasedQuantity: quantityToApply,
+            remainingQuantity: Math.max(
+              0,
+              required - newPurchasedQuantity
+            ),
+            completed,
+          });
+        }
+      }
+    } catch (matchingError) {
+      console.error("Shopping list auto-match error:", matchingError);
+      shoppingMatchingStatus = "failed";
+    }
+
+
+
+    return res.status(201).json({
+      success: true,
+      receipt,
+      shoppingMatches,
+      shoppingMatchingStatus,
+    });
+
   } catch (error) {
     console.error("Create receipt error:", error);
     return res.status(500).json({ error: "Could not save receipt." });
@@ -1367,14 +2019,40 @@ app.get("/api/apartments/:code/shopping", async (req, res) => {
   }
 });
 
-// Add a new shopping item
+
+ // Add a new shopping item
 app.post("/api/apartments/:code/shopping", async (req, res) => {
   try {
     const { name, quantity, memberId } = req.body;
 
-    if (!name?.trim() || !memberId) {
+    if (typeof name !== "string" || !name.trim() || !memberId) {
       return res.status(400).json({
         error: "Product name and member ID are required.",
+      });
+    }
+
+    // Convert the entered quantity into a number.
+    // Examples: "3" -> 3, "2 litres" -> 2, "1.5 kg" -> 1.5
+    const quantityText = String(quantity ?? "1").trim() || "1";
+    const quantityMatch = quantityText.match(/^(\d+(?:[.,]\d+)?)/);
+
+    if (!quantityMatch) {
+      return res.status(400).json({
+        error: "Quantity must start with a number, for example 3 or 2 litres.",
+      });
+    }
+
+    const requiredQuantity = Number(
+      quantityMatch[1].replace(",", ".")
+    );
+
+    if (
+      !Number.isFinite(requiredQuantity) ||
+      requiredQuantity <= 0 ||
+      requiredQuantity > 9999999.999
+    ) {
+      return res.status(400).json({
+        error: "Enter a valid quantity greater than zero.",
       });
     }
 
@@ -1384,7 +2062,9 @@ app.post("/api/apartments/:code/shopping", async (req, res) => {
     });
 
     if (!apartment) {
-      return res.status(404).json({ error: "Apartment not found." });
+      return res.status(404).json({
+        error: "Apartment not found.",
+      });
     }
 
     if (!apartment.members.some((member) => member.id === memberId)) {
@@ -1396,7 +2076,10 @@ app.post("/api/apartments/:code/shopping", async (req, res) => {
     const item = await prisma.shoppingItem.create({
       data: {
         name: name.trim(),
-        quantity: String(quantity || "1").trim(),
+        quantity: quantityText,
+        requiredQuantity: requiredQuantity,
+        purchasedQuantity: 0,
+        isPurchased: false,
         apartmentId: apartment.id,
         addedById: memberId,
       },
@@ -1405,11 +2088,15 @@ app.post("/api/apartments/:code/shopping", async (req, res) => {
     return res.status(201).json(item);
   } catch (error) {
     console.error("Add shopping item error:", error);
-    return res.status(500).json({ error: "Could not add shopping item." });
+    return res.status(500).json({
+      error: "Could not add shopping item.",
+    });
   }
 });
 
+
 // Update product name, quantity, or purchased status
+
 app.patch("/api/apartments/:code/shopping/:itemId", async (req, res) => {
   try {
     const { memberId, name, quantity, isPurchased } = req.body;
@@ -1444,32 +2131,113 @@ app.patch("/api/apartments/:code/shopping/:itemId", async (req, res) => {
       if (typeof name !== "string" || !name.trim()) {
         return res.status(400).json({ error: "Invalid product name." });
       }
+
       updates.name = name.trim();
     }
 
     if (quantity !== undefined) {
-      updates.quantity = String(quantity).trim();
+      const quantityText = String(quantity).trim();
+      const match = quantityText.match(/^(\d+(?:[.,]\d+)?)/);
+
+      if (!match) {
+        return res.status(400).json({
+          error: "Quantity must start with a number.",
+        });
+      }
+
+      const required = Number(match[1].replace(",", "."));
+
+      if (
+        !Number.isFinite(required) ||
+        required <= 0 ||
+        required > 9999999.999
+      ) {
+        return res.status(400).json({
+          error: "Invalid quantity.",
+        });
+      }
+
+      updates.quantity = quantityText;
+      updates.requiredQuantity = required;
     }
 
     if (isPurchased !== undefined) {
       if (typeof isPurchased !== "boolean") {
-        return res.status(400).json({ error: "Invalid purchased status." });
+        return res.status(400).json({
+          error: "Invalid purchased status.",
+        });
       }
 
-      updates.isPurchased = isPurchased;
-      updates.purchasedAt = isPurchased ? new Date() : null;
-      updates.matchedReceiptItemId = null;
+      // Manual completion is separate from receipt purchases.
+      updates.manuallyCompleted = isPurchased;
     }
 
-    const item = await prisma.shoppingItem.update({
-      where: { id: existingItem.id },
-      data: updates,
+    const item = await prisma.$transaction(async (tx) => {
+      // Lock the item against concurrent manual updates.
+      await tx.$queryRaw`
+        SELECT id FROM "ShoppingItem"
+        WHERE id = ${existingItem.id}
+        FOR UPDATE
+      `;
+
+      const current = await tx.shoppingItem.findUniqueOrThrow({
+        where: { id: existingItem.id },
+      });
+
+      const required = Number(
+        updates.requiredQuantity ?? current.requiredQuantity
+      );
+
+      // Preserve all quantities already recorded by receipts.
+      const receiptTotals = await tx.shoppingPurchase.aggregate({
+        where: { shoppingItemId: current.id },
+        _sum: { quantity: true },
+      });
+
+      const receiptPurchased = Number(
+        receiptTotals._sum.quantity ?? 0
+      );
+
+      const hasValidRequired =
+        Number.isFinite(required) && required > 0;
+
+      const manuallyCompleted =
+        updates.manuallyCompleted ?? current.manuallyCompleted;
+
+      const completedByReceipt =
+        hasValidRequired && receiptPurchased >= required;
+
+      const completed =
+        manuallyCompleted || completedByReceipt;
+
+      const purchasedQuantity = hasValidRequired
+        ? completed
+          ? required
+          : Math.min(required, receiptPurchased)
+        : receiptPurchased;
+
+      const purchasedAt = completed
+        ? current.purchasedAt ?? new Date()
+        : null;
+
+      return tx.shoppingItem.update({
+        where: { id: current.id },
+        data: {
+          ...updates,
+          isPurchased: completed,
+          purchasedQuantity,
+          purchasedAt,
+        },
+      });
     });
 
     return res.json(item);
   } catch (error) {
     console.error("Update shopping item error:", error);
-    return res.status(500).json({ error: "Could not update shopping item." });
+
+    return res.status(500).json({
+      error: "Could not update shopping item.",
+    });
   }
 });
 

@@ -18,7 +18,7 @@ import {
   joinApartment,
   loginApartment,
 } from '../../api';
-import { loadSession, saveSession } from '../session';
+import { useApartment } from '../context/ApartmentContext';
 
 type ApartmentResult = {
   apartmentName: string;
@@ -30,6 +30,11 @@ type ApartmentResult = {
 
 export default function HomeScreen() {
   const router = useRouter();
+  const {
+    session: currentSession,
+    loading: sessionLoading,
+    setApartmentSession,
+  } = useApartment();
   const [mode, setMode] = useState<'create' | 'join' | 'login'>('create');  
   const [apartmentName, setApartmentName] = useState('');
   const [memberName, setMemberName] = useState('');
@@ -37,36 +42,16 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ApartmentResult | null>(null);
 
-  const [checkingSession, setCheckingSession] = useState(true);
-
+  
 useEffect(() => {
-  let active = true;
+  if (sessionLoading) return;
 
-  async function restoreSession() {
-    try {
-      const saved = await loadSession();
-
-      if (active && saved) {
-        setResult({
-          ...saved,
-          message: `Welcome back, ${saved.memberName}!`,
-        });
-      }
-    } catch (error) {
-      console.error('Could not restore Roomie session:', error);
-    } finally {
-      if (active) {
-        setCheckingSession(false);
-      }
-    }
+  if (currentSession) {
+    router.replace('/(tabs)/money');
   }
+}, [sessionLoading, currentSession, router]);
 
-  restoreSession();
 
-  return () => {
-    active = false;
-  };
-}, []);
 
   async function handleSubmit() {
     if (!memberName.trim()) {
@@ -100,7 +85,7 @@ useEffect(() => {
       memberName: memberName.trim(),
     };
 
-    await saveSession(session);
+    await setApartmentSession(session);
 
     setResult({
       ...session,
@@ -119,7 +104,7 @@ useEffect(() => {
       memberName: memberName.trim(),
     };
 
-    await saveSession(session);
+    await setApartmentSession(session);
 
     setResult({
       ...session,
@@ -138,10 +123,10 @@ useEffect(() => {
       memberName: data.member.name,
     };
 
-    await saveSession(session);
+    await setApartmentSession(session);
 
     router.replace({
-      pathname: '/money',
+      pathname: '/(tabs)/money',
       params: {
         code: session.code,
         apartmentName: session.apartmentName,
@@ -160,7 +145,7 @@ useEffect(() => {
     }
   }
 
-  if (checkingSession) {
+  if (sessionLoading) {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.successCard}>
@@ -212,6 +197,25 @@ useEffect(() => {
 >
   <Text style={styles.primaryButtonText}>
     Open Money Dashboard
+  </Text>
+</Pressable>
+
+<Pressable
+  style={[styles.primaryButton, { backgroundColor: '#16A34A', marginTop: 12 }]}
+  onPress={() => {
+    router.push({
+      pathname: '/(tabs)/shopping',
+      params: {
+        code: result.code,
+        apartmentName: result.apartmentName,
+        memberId: result.memberId,
+        memberName: result.memberName,
+      },
+    });
+  }}
+>
+  <Text style={styles.primaryButtonText}>
+    🛒 Open Shopping List
   </Text>
 </Pressable>
 
