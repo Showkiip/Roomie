@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import {
   ActivityIndicator,
   Alert,
@@ -14,8 +15,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { fetch } from 'expo/fetch';
 import { loadSession } from '../../session';
 
-const API_URL = 'http://10.134.15.165:3000';
-
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://10.106.217.165:3000';
 type Claim = {
   memberId: string;
   member?: {
@@ -33,6 +33,14 @@ type ReceiptItem = {
   claims: Claim[];
 };
 
+type ReceiptAdjustment = {
+  id: string;
+  description: string;
+  type: string;
+  amount: number | string;
+  alreadyIncluded: boolean;
+};
+
 type Receipt = {
   id: string;
   store: string | null;
@@ -41,28 +49,92 @@ type Receipt = {
   status: string;
   uploaderId: string;
   items: ReceiptItem[];
+  adjustments: ReceiptAdjustment[];
 };
 
 type Member = { id: string; name: string };
 
-// Mirrors the backend's integer-cent allocation, including leftover cents.
 function calculateShares(receipt: Receipt) {
   const totals = new Map<string, number>();
   let allocated = 0;
+
   for (const item of receipt.items) {
     const cents = Math.round(Number(item.totalPrice) * 100);
-    const claimants = [...new Set(item.claims.map(c => c.memberId))];
-    const participants = claimants.length ? claimants.sort() : [receipt.uploaderId];
+    const claimants = [
+      ...new Set(item.claims.map(c => c.memberId)),
+    ];
+
+    const participants = claimants.length
+      ? claimants.sort()
+      : [receipt.uploaderId];
+
     const base = Math.floor(cents / participants.length);
     const remainder = cents % participants.length;
+
     participants.forEach((id, index) => {
-      totals.set(id, (totals.get(id) || 0) + base + (index < remainder ? 1 : 0));
+      totals.set(
+        id,
+        (totals.get(id) || 0) +
+        base +
+        (index < remainder ? 1 : 0)
+      );
     });
+
     allocated += cents;
   }
-  const difference = Math.round(Number(receipt.total) * 100) - allocated;
-  if (difference > 0) totals.set(receipt.uploaderId, (totals.get(receipt.uploaderId) || 0) + difference);
-  return { totals, difference };
+
+  const adjustmentCents = (receipt.adjustments || [])
+    .filter(a => !a.alreadyIncluded)
+    .reduce(
+      (sum, a) => sum + Math.round(Number(a.amount) * 100),
+      0
+    );
+
+  const totalCents = Math.round(Number(receipt.total) * 100);
+  const difference = totalCents - allocated;
+  const matched = allocated + adjustmentCents === totalCents;
+
+  if (matched && allocated > 0) {
+    const allocations = [...totals.entries()]
+      .filter(([, cents]) => cents > 0)
+      .map(([id, cents]) => {
+        const exact = (cents * totalCents) / allocated;
+        const base = Math.floor(exact);
+
+        return {
+          id,
+          cents: base,
+          fraction: exact - base,
+        };
+      });
+
+    let remaining =
+      totalCents -
+      allocations.reduce((sum, a) => sum + a.cents, 0);
+
+    allocations.sort(
+      (a, b) =>
+        b.fraction - a.fraction ||
+        a.id.localeCompare(b.id)
+    );
+
+    for (let i = 0; i < remaining; i++) {
+      allocations[i].cents += 1;
+    }
+
+    totals.clear();
+
+    allocations.forEach(a => {
+      totals.set(a.id, a.cents);
+    });
+  }
+
+  return {
+    totals,
+    difference,
+    adjustmentCents,
+    matched,
+  };
 }
 
 export default function ReceiptDetailsScreen() {
@@ -192,9 +264,13 @@ export default function ReceiptDetailsScreen() {
   async function finalizeReceipt() {
     if (!receipt || !apartmentCode || !memberId || !paidById || finalizing || busyItemId) return;
     if (receipt.status !== 'OPEN') return;
-    const { difference } = calculateShares(receipt);
-    if (difference < 0) {
-      Alert.alert('Check receipt', 'Product totals exceed the receipt total. Please correct the receipt before finalizing.');
+    const { matched } = calculateShares(receipt);
+
+    if (!matched) {
+      Alert.alert(
+        'Receipt needs review',
+        'Product prices and saved adjustments do not match the receipt total. Please check the original receipt before finalizing.'
+      );
       return;
     }
     const payer = members.find(m => m.id === paidById);
@@ -204,27 +280,29 @@ export default function ReceiptDetailsScreen() {
       `Paid by: ${payer.name}\nTotal: ${Number(receipt.total).toFixed(2)} ${receipt.currency}\n\nThis will create an expense and close product claims.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Finalize', onPress: async () => {
-          setFinalizing(true);
-          try {
-            const response = await fetch(
-              `${API_URL}/api/receipts/${encodeURIComponent(receipt.id)}/finalize`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ apartmentCode, memberId, paidById }),
-              }
-            );
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || 'Could not finalize receipt.');
-            await loadReceipt();
-            Alert.alert('Receipt finalized', 'Expense created successfully. You can view it in Money.');
-          } catch (error) {
-            Alert.alert('Finalization failed', error instanceof Error ? error.message : 'Please try again.');
-          } finally {
-            setFinalizing(false);
+        {
+          text: 'Finalize', onPress: async () => {
+            setFinalizing(true);
+            try {
+              const response = await fetch(
+                `${API_URL}/api/receipts/${encodeURIComponent(receipt.id)}/finalize`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ apartmentCode, memberId, paidById }),
+                }
+              );
+              const data = await response.json();
+              if (!response.ok) throw new Error(data.error || 'Could not finalize receipt.');
+              await loadReceipt();
+              Alert.alert('Receipt finalized', 'Expense created successfully. You can view it in Money.');
+            } catch (error) {
+              Alert.alert('Finalization failed', error instanceof Error ? error.message : 'Please try again.');
+            } finally {
+              setFinalizing(false);
+            }
           }
-        } },
+        },
       ]
     );
   }
@@ -233,7 +311,7 @@ export default function ReceiptDetailsScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color="#5146E5" />
+          <ActivityIndicator size="large" color="#9A3412" />
           <Text style={styles.muted}>Loading receipt...</Text>
         </View>
       </SafeAreaView>
@@ -255,7 +333,12 @@ export default function ReceiptDetailsScreen() {
 
   const currency = receipt.currency || 'EUR';
 
-  const { totals: previewShares, difference } = calculateShares(receipt);
+  const {
+    totals: previewShares,
+    difference,
+    adjustmentCents,
+    matched,
+  } = calculateShares(receipt);
   const myTotal = (previewShares.get(memberId) || 0) / 100;
   const canFinalize = receipt.status === 'OPEN' && receipt.uploaderId === memberId;
 
@@ -263,12 +346,16 @@ export default function ReceiptDetailsScreen() {
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.container}>
         <Pressable onPress={() => router.back()} style={styles.backButton}>
-          <Text style={styles.backText}>‹ Back</Text>
+          <Ionicons name="arrow-back" size={17} color="#9A3412" /><Text style={styles.backText}>Back</Text>
         </Pressable>
 
-        <Text style={styles.heading}>
-          {receipt.store || 'Saved Receipt'}
-        </Text>
+        <View style={styles.titleRow}>
+          <View style={styles.storeBadge}><Ionicons name="storefront-outline" size={22} color="#9A3412" /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.eyebrow}>SMART RECEIPT · CLAIM ITEMS</Text>
+            <Text style={styles.heading}>{receipt.store || 'Saved Receipt'}</Text>
+          </View>
+        </View>
 
         <Text style={styles.muted}>
           Select the products you used. You can share a product with other
@@ -276,17 +363,25 @@ export default function ReceiptDetailsScreen() {
         </Text>
 
         <View style={styles.summary}>
+          <View style={styles.summaryTop}>
+            <View style={styles.summaryIcon}><Ionicons name="receipt-outline" size={20} color="#FFFFFF" /></View>
+            <Text style={styles.summaryEyebrow}>RECEIPT OVERVIEW</Text>
+          </View>
           <Text style={styles.summaryLabel}>Full receipt total</Text>
           <Text style={styles.summaryAmount}>
             {Number(receipt.total).toFixed(2)} {currency}
           </Text>
+          <View style={styles.summaryDivider} />
           <Text style={styles.summaryLabel}>Your estimated final share</Text>
           <Text style={styles.myAmount}>
             {myTotal.toFixed(2)} {currency}
           </Text>
         </View>
 
-        <Text style={styles.sectionTitle}>Products</Text>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Products</Text>
+          <View style={styles.countBadge}><Text style={styles.countText}>{receipt.items.length} items</Text></View>
+        </View>
 
         {receipt.items.map((item) => {
           const claimedByMe = item.claims.some(
@@ -302,15 +397,24 @@ export default function ReceiptDetailsScreen() {
 
           return (
             <View key={item.id} style={styles.productCard}>
-              <Text style={styles.productName}>{item.name}</Text>
+              <View style={styles.productHeading}>
+                <View style={styles.productIcon}><Ionicons name="basket-outline" size={19} color="#9A3412" /></View>
+                <Text style={[styles.productName, { flex: 1 }]}>{item.name}</Text>
+                {claimedByMe && <Ionicons name="checkmark-circle" size={22} color="#065F46" />}
+              </View>
 
               <Text style={styles.productDetail}>
                 Quantity: {Number(item.quantity)}
               </Text>
 
-              <Text style={styles.productPrice}>
-                {itemTotal.toFixed(2)} {currency}
-              </Text>
+              <View style={styles.priceRow}>
+                <Text style={styles.productPrice}>{itemTotal.toFixed(2)} {currency}</Text>
+                <View style={[styles.statusBadge, claimedByMe ? styles.statusClaimed : claimCount ? styles.statusShared : styles.statusUnclaimed]}>
+                  <Text style={[styles.statusText, claimedByMe ? styles.statusClaimedText : claimCount ? styles.statusSharedText : styles.statusUnclaimedText]}>
+                    {claimedByMe ? 'Claimed by you' : claimCount ? 'Shared item' : 'Available'}
+                  </Text>
+                </View>
+              </View>
 
               {claimCount > 0 ? (
                 <>
@@ -335,7 +439,7 @@ export default function ReceiptDetailsScreen() {
                   styles.button,
                   claimedByMe && styles.removeButton,
                   (busyItemId !== null || receipt.status !== 'OPEN') &&
-                    styles.disabledButton,
+                  styles.disabledButton,
                 ]}
                 onPress={() => toggleClaim(item)}
                 disabled={busyItemId !== null || receipt.status !== 'OPEN'}
@@ -352,7 +456,7 @@ export default function ReceiptDetailsScreen() {
           );
         })}
 
-        <Text style={styles.sectionTitle}>Expense preview</Text>
+        <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Expense preview</Text><Ionicons name="people-outline" size={20} color="#9A3412" /></View>
         <View style={styles.summary}>
           {members.filter(m => (previewShares.get(m.id) || 0) > 0).map(m => (
             <View key={m.id} style={styles.previewRow}>
@@ -360,10 +464,25 @@ export default function ReceiptDetailsScreen() {
               <Text style={styles.productName}>{((previewShares.get(m.id) || 0) / 100).toFixed(2)} {currency}</Text>
             </View>
           ))}
-          {difference > 0 && <Text style={styles.productDetail}>
-            The { (difference / 100).toFixed(2) } {currency} difference between item totals and receipt total is assigned to the uploader.
-          </Text>}
-          {difference < 0 && <Text style={styles.unclaimed}>Product totals exceed receipt total. Finalization is unavailable.</Text>}
+          {(receipt.adjustments || []).map(adjustment => (
+            <Text key={adjustment.id} style={styles.productDetail}>
+              {adjustment.description}: {Number(adjustment.amount).toFixed(2)} {currency}
+              {adjustment.alreadyIncluded ? ' (already included)' : ''}
+            </Text>
+          ))}
+
+          <Text
+            style={[
+              styles.productDetail,
+              { marginTop: 10, color: matched ? '#15803D' : '#B45309' },
+            ]}
+          >
+            {matched
+              ? '✓ Receipt totals reconciled'
+              : `⚠ Unexplained difference: ${(
+                (difference - adjustmentCents) / 100
+              ).toFixed(2)} ${currency}. Review required.`}
+          </Text>
           <Text style={styles.footerNote}>Unclaimed products are assigned to the uploader. Final amounts are calculated by the server.</Text>
         </View>
 
@@ -377,8 +496,8 @@ export default function ReceiptDetailsScreen() {
               </Pressable>
             ))}
             <Pressable
-              style={[styles.button, (!paidById || finalizing || busyItemId !== null || difference < 0) && styles.disabledButton]}
-              disabled={!paidById || finalizing || busyItemId !== null || difference < 0}
+              style={[styles.button, (!paidById || finalizing || busyItemId !== null || !matched) && styles.disabledButton]}
+              disabled={!paidById || finalizing || busyItemId !== null || !matched}
               onPress={() => void finalizeReceipt()}
             >
               {finalizing ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>Finalize Receipt</Text>}
@@ -393,148 +512,53 @@ export default function ReceiptDetailsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#F7F8FC',
-  },
-  container: {
-    padding: 20,
-    paddingBottom: 40,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  backButton: {
-    alignSelf: 'flex-start',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    backgroundColor: '#EAECF4',
-    borderRadius: 10,
-    marginBottom: 20,
-  },
-  backText: {
-    color: '#4F46E5',
-    fontWeight: '700',
-  },
-  heading: {
-    fontSize: 27,
-    fontWeight: '800',
-    color: '#25264A',
-    marginBottom: 8,
-  },
-  muted: {
-    color: '#77798D',
-    fontSize: 14,
-    lineHeight: 21,
-    marginBottom: 18,
-  },
-  summary: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#E4E6F0',
-    marginBottom: 24,
-  },
-  summaryLabel: {
-    color: '#77798D',
-    fontSize: 13,
-    marginBottom: 4,
-  },
-  summaryAmount: {
-    color: '#25264A',
-    fontSize: 23,
-    fontWeight: '800',
-    marginBottom: 16,
-  },
-  myAmount: {
-    color: '#5146E5',
-    fontSize: 21,
-    fontWeight: '800',
-  },
-  sectionTitle: {
-    color: '#25264A',
-    fontSize: 20,
-    fontWeight: '800',
-    marginBottom: 12,
-  },
-  productCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E4E6F0',
-    marginBottom: 12,
-  },
-  productName: {
-    color: '#25264A',
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 8,
-  },
-  productDetail: {
-    color: '#77798D',
-    fontSize: 13,
-    lineHeight: 20,
-  },
-  productPrice: {
-    color: '#25264A',
-    fontSize: 19,
-    fontWeight: '800',
-    marginVertical: 8,
-  },
-  claimName: {
-    color: '#5146E5',
-    fontSize: 13,
-    marginTop: 5,
-  },
-  unclaimed: {
-    color: '#B45309',
-    fontSize: 13,
-    marginTop: 8,
-  },
-  button: {
-    backgroundColor: '#5146E5',
-    borderRadius: 12,
-    padding: 14,
-    alignItems: 'center',
-    marginTop: 14,
-  },
-  removeButton: {
-    backgroundColor: '#74758A',
-  },
-  disabledButton: {
-    opacity: 0.55,
-  },
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  previewRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginVertical: 6,
-  },
-  payerOption: {
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#E4E6F0',
-    borderRadius: 12,
-    marginTop: 8,
-  },
-  payerSelected: {
-    borderColor: '#5146E5',
-    backgroundColor: '#F0EFFF',
-  },
-  footerNote: {
-    color: '#77798D',
-    fontSize: 12,
-    lineHeight: 19,
-    marginTop: 10,
-  },
+  safeArea: { flex: 1, backgroundColor: '#F4F5F9' },
+  container: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 64 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
+  backButton: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 11, paddingHorizontal: 15, backgroundColor: 'rgba(255,255,255,0.88)', borderColor: '#FFFFFF', borderWidth: 1, borderRadius: 14, marginBottom: 26 },
+  backText: { color: '#9A3412', fontWeight: '800', fontSize: 13 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 13, marginBottom: 12 },
+  storeBadge: { width: 52, height: 52, borderRadius: 17, backgroundColor: '#FFEDD5', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#FED7AA' },
+  eyebrow: { fontSize: 10, letterSpacing: 1.2, fontWeight: '800', color: '#9A3412', marginBottom: 5 },
+  heading: { fontSize: 28, fontWeight: '900', color: '#1E293B', letterSpacing: -0.7 },
+  muted: { color: '#64748B', fontSize: 14, lineHeight: 22, marginBottom: 24 },
+  summary: { backgroundColor: 'rgba(255,255,255,0.92)', borderRadius: 24, padding: 20, borderWidth: 1, borderColor: '#FFFFFF', marginBottom: 27, shadowColor: '#9A3412', shadowOpacity: 0.06, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
+  summaryTop: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 17 },
+  summaryIcon: { width: 35, height: 35, borderRadius: 12, backgroundColor: '#9A3412', alignItems: 'center', justifyContent: 'center' },
+  summaryEyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.1, color: '#9A3412' },
+  summaryLabel: { color: '#64748B', fontSize: 13, marginBottom: 7, fontWeight: '600' },
+  summaryAmount: { color: '#1E293B', fontSize: 30, fontWeight: '900', marginBottom: 13 },
+  summaryDivider: { height: 1, backgroundColor: '#E2E8F0', marginBottom: 17 },
+  myAmount: { color: '#9A3412', fontSize: 26, fontWeight: '900' },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 15 },
+  sectionTitle: { color: '#1E293B', fontSize: 21, fontWeight: '900', letterSpacing: -0.4, marginBottom: 8 },
+  countBadge: { paddingVertical: 7, paddingHorizontal: 11, borderRadius: 20, backgroundColor: '#FFEDD5' },
+  countText: { color: '#9A3412', fontSize: 11, fontWeight: '800' },
+  productCard: { backgroundColor: 'rgba(255,255,255,0.94)', borderRadius: 22, padding: 17, borderWidth: 1, borderColor: '#FFFFFF', marginBottom: 13, shadowColor: '#1E293B', shadowOpacity: 0.045, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 2 },
+  productHeading: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 12 },
+  productIcon: { width: 39, height: 39, borderRadius: 13, backgroundColor: '#FFF1E6', alignItems: 'center', justifyContent: 'center' },
+  productName: { color: '#1E293B', fontSize: 15, fontWeight: '800', lineHeight: 21 },
+  productDetail: { color: '#64748B', fontSize: 13, lineHeight: 20 },
+  priceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginVertical: 11 },
+  productPrice: { color: '#1E293B', fontSize: 23, fontWeight: '900' },
+  statusBadge: { borderRadius: 20, paddingVertical: 6, paddingHorizontal: 9 },
+  statusUnclaimed: { backgroundColor: '#FFF1E6' },
+  statusClaimed: { backgroundColor: '#DCFCE7' },
+  statusShared: { backgroundColor: '#E0F2FE' },
+  statusText: { fontSize: 10, fontWeight: '800' },
+  statusUnclaimedText: { color: '#9A3412' },
+  statusClaimedText: { color: '#065F46' },
+  statusSharedText: { color: '#0369A1' },
+  claimName: { color: '#065F46', fontSize: 12, marginTop: 5, fontWeight: '600' },
+  unclaimed: { color: '#C2410C', fontSize: 12, marginTop: 6 },
+  button: { backgroundColor: '#9A3412', borderRadius: 15, minHeight: 53, alignItems: 'center', justifyContent: 'center', marginTop: 15, paddingHorizontal: 14 },
+  buttonContents: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  removeButton: { backgroundColor: '#FFF1E6', borderWidth: 1, borderColor: '#FED7AA' },
+  removeButtonText: { color: '#9A3412' },
+  disabledButton: { opacity: 0.5 },
+  buttonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  previewRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 8, gap: 12 },
+  payerOption: { padding: 14, borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, marginTop: 9, backgroundColor: '#FFFFFF' },
+  payerSelected: { borderColor: '#9A3412', backgroundColor: '#FFF1E6' },
+  footerNote: { color: '#64748B', fontSize: 12, lineHeight: 19, marginTop: 12 },
 });

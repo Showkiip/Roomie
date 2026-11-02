@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -35,21 +36,22 @@ export default function HomeScreen() {
     loading: sessionLoading,
     setApartmentSession,
   } = useApartment();
-  const [mode, setMode] = useState<'create' | 'join' | 'login'>('create');  
+  const [mode, setMode] = useState<'create' | 'join' | 'login'>('create');
   const [apartmentName, setApartmentName] = useState('');
   const [memberName, setMemberName] = useState('');
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
+  const [connectionSlow, setConnectionSlow] = useState(false);
   const [result, setResult] = useState<ApartmentResult | null>(null);
 
-  
-useEffect(() => {
-  if (sessionLoading) return;
 
-  if (currentSession) {
-    router.replace('/(tabs)/money');
-  }
-}, [sessionLoading, currentSession, router]);
+  useEffect(() => {
+    if (sessionLoading) return;
+
+    if (currentSession) {
+      router.replace('/(tabs)');
+    }
+  }, [sessionLoading, currentSession, router]);
 
 
 
@@ -69,102 +71,115 @@ useEffect(() => {
       return;
     }
 
+    let slowTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-  setLoading(true);
+      setLoading(true);
+      setConnectionSlow(false);
+      slowTimer = setTimeout(() => setConnectionSlow(true), 6000);
 
-  if (mode === 'create') {
-    const data = await createApartment(
-      apartmentName.trim(),
-      memberName.trim()
-    );
+      if (mode === 'create') {
+        const data = await createApartment(
+          apartmentName.trim(),
+          memberName.trim()
+        );
 
-    const session = {
-      apartmentName: data.apartment.name,
-      code: data.apartment.code,
-      memberId: data.apartment.members[0].id,
-      memberName: memberName.trim(),
-    };
+        const session = {
+          apartmentName: data.apartment.name,
+          code: data.apartment.code,
+          memberId: data.apartment.members[0].id,
+          memberName: memberName.trim(),
+        };
 
-    await setApartmentSession(session);
+        await setApartmentSession(session);
 
-    setResult({
-      ...session,
-      message: data.message,
-    });
-  } else if (mode === 'join') {
-    const data = await joinApartment(
-      code.trim(),
-      memberName.trim()
-    );
+        setResult({
+          ...session,
+          message: data.message,
+        });
+      } else if (mode === 'join') {
+        const data = await joinApartment(
+          code.trim(),
+          memberName.trim()
+        );
 
-    const session = {
-      apartmentName: data.apartment.name,
-      code: data.apartment.code,
-      memberId: data.member.id,
-      memberName: memberName.trim(),
-    };
+        const session = {
+          apartmentName: data.apartment.name,
+          code: data.apartment.code,
+          memberId: data.member.id,
+          memberName: memberName.trim(),
+        };
 
-    await setApartmentSession(session);
+        await setApartmentSession(session);
 
-    setResult({
-      ...session,
-      message: data.message,
-    });
-  } else {
-    const data = await loginApartment(
-      code.trim(),
-      memberName.trim()
-    );
+        setResult({
+          ...session,
+          message: data.message,
+        });
+      } else {
+        const data = await loginApartment(
+          code.trim(),
+          memberName.trim()
+        );
 
-    const session = {
-      apartmentName: data.apartment.name,
-      code: data.apartment.code,
-      memberId: data.member.id,
-      memberName: data.member.name,
-    };
+        const session = {
+          apartmentName: data.apartment.name,
+          code: data.apartment.code,
+          memberId: data.member.id,
+          memberName: data.member.name,
+        };
 
-    await setApartmentSession(session);
+        await setApartmentSession(session);
 
-    router.replace({
-      pathname: '/(tabs)/money',
-      params: {
-        code: session.code,
-        apartmentName: session.apartmentName,
-        memberId: session.memberId,
-        memberName: session.memberName,
-      },
-    });
-  }
+        router.replace({
+          pathname: '/(tabs)',
+          params: {
+            code: session.code,
+            apartmentName: session.apartmentName,
+            memberId: session.memberId,
+            memberName: session.memberName,
+          },
+        });
+      }
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'Please try again.';
+      const isNetworkError = /network|fetch|timeout|timed out|connect|abort/i.test(message);
       Alert.alert(
-        'Something went wrong',
-        error instanceof Error ? error.message : 'Please try again.'
+        isNetworkError ? 'Cannot reach Roomie server' : 'Something went wrong',
+        isNetworkError
+          ? `Check that the backend is running and the IP in roomie-mobile/api.ts is correct.\n\nDetails: ${message}`
+          : message
       );
     } finally {
+      if (slowTimer) clearTimeout(slowTimer);
+      setConnectionSlow(false);
       setLoading(false);
     }
   }
 
   if (sessionLoading) {
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.successCard}>
-        <ActivityIndicator size="large" color="#4F46E5" />
-        <Text style={styles.subtitle}>Loading your apartment...</Text>
-      </View>
-    </SafeAreaView>
-  );
-}
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View pointerEvents="none" style={styles.orbTop} />
+        <View pointerEvents="none" style={styles.orbBottom} />
+        <View style={styles.successCard}>
+          <ActivityIndicator size="large" color="#6D55D9" />
+          <Text style={styles.subtitle}>Loading your apartment...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   if (result) {
     return (
       <SafeAreaView style={styles.safeArea}>
+        <View pointerEvents="none" style={styles.orbTop} />
+        <View pointerEvents="none" style={styles.orbBottom} />
         <View style={styles.successCard}>
           <View style={styles.successIcon}>
-            <Text style={styles.checkmark}>✓</Text>
+            <Ionicons name="checkmark" size={31} color="#065F46" />
           </View>
 
-          <Text style={styles.heading}>You're in!</Text>
+          <Text style={styles.heading}>You're in! ✦</Text>
           <Text style={styles.subtitle}>{result.message}</Text>
 
           <Text style={styles.label}>YOUR APARTMENT</Text>
@@ -182,42 +197,42 @@ useEffect(() => {
           </Text>
 
           <Pressable
-  style={styles.primaryButton}
-  onPress={() => {
-    router.push({
-      pathname: '/money',
-      params: {
-        code: result.code,
-        apartmentName: result.apartmentName,
-        memberId: result.memberId,
-        memberName: result.memberName,
-      },
-    });
-  }}
->
-  <Text style={styles.primaryButtonText}>
-    Open Money Dashboard
-  </Text>
-</Pressable>
+            style={styles.primaryButton}
+            onPress={() => {
+              router.push({
+                pathname: '/(tabs)/money',
+                params: {
+                  code: result.code,
+                  apartmentName: result.apartmentName,
+                  memberId: result.memberId,
+                  memberName: result.memberName,
+                },
+              });
+            }}
+          >
+            <Text style={styles.primaryButtonText}>
+              Open Money Dashboard
+            </Text>
+          </Pressable>
 
-<Pressable
-  style={[styles.primaryButton, { backgroundColor: '#16A34A', marginTop: 12 }]}
-  onPress={() => {
-    router.push({
-      pathname: '/(tabs)/shopping',
-      params: {
-        code: result.code,
-        apartmentName: result.apartmentName,
-        memberId: result.memberId,
-        memberName: result.memberName,
-      },
-    });
-  }}
->
-  <Text style={styles.primaryButtonText}>
-    🛒 Open Shopping List
-  </Text>
-</Pressable>
+          <Pressable
+            style={[styles.primaryButton, styles.shoppingButton]}
+            onPress={() => {
+              router.push({
+                pathname: '/(tabs)/shopping',
+                params: {
+                  code: result.code,
+                  apartmentName: result.apartmentName,
+                  memberId: result.memberId,
+                  memberName: result.memberName,
+                },
+              });
+            }}
+          >
+            <Text style={styles.primaryButtonText}>
+              🛒 Open Shopping List
+            </Text>
+          </Pressable>
 
           <Pressable
             style={styles.primaryButton}
@@ -236,6 +251,8 @@ useEffect(() => {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+        <View pointerEvents="none" style={styles.orbTop} />
+        <View pointerEvents="none" style={styles.orbBottom} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -246,9 +263,9 @@ useEffect(() => {
         >
           <View style={styles.header}>
             <View style={styles.logo}>
-              <Text style={styles.logoText}>R</Text>
+              <Ionicons name="home-outline" size={28} color="#FFFFFF" />
             </View>
-            <Text style={styles.brand}>roomie</Text>
+            <Text style={styles.brand}>roomie<Text style={{ color: P.purple }}>.</Text></Text>
             <Text style={styles.tagline}>
               Shared living, made easier.
             </Text>
@@ -259,61 +276,61 @@ useEffect(() => {
               Welcome to Roomie
             </Text>
             <Text style={styles.subtitle}>
-              Create your apartment or join your roommates.
+              Create an apartment, join your roommates, or log back in.
             </Text>
 
             <View style={styles.tabs}>
-  <Pressable
-    style={[
-      styles.tab,
-      mode === 'create' && styles.activeTab,
-    ]}
-    onPress={() => setMode('create')}
-  >
-    <Text
-      style={[
-        styles.tabText,
-        mode === 'create' && styles.activeTabText,
-      ]}
-    >
-      Create apartment
-    </Text>
-  </Pressable>
+              <Pressable
+                style={[
+                  styles.tab,
+                  mode === 'create' && styles.activeTab,
+                ]}
+                onPress={() => setMode('create')}
+              >
+                <Text
+                  style={[
+                    styles.tabText,
+                    mode === 'create' && styles.activeTabText,
+                  ]}
+                >
+                  Create apartment
+                </Text>
+              </Pressable>
 
-  <Pressable
-    style={[
-      styles.tab,
-      mode === 'join' && styles.activeTab,
-    ]}
-    onPress={() => setMode('join')}
-  >
-    <Text
-      style={[
-        styles.tabText,
-        mode === 'join' && styles.activeTabText,
-      ]}
-    >
-      Join apartment
-    </Text>
-  </Pressable>
+              <Pressable
+                style={[
+                  styles.tab,
+                  mode === 'join' && styles.activeTab,
+                ]}
+                onPress={() => setMode('join')}
+              >
+                <Text
+                  style={[
+                    styles.tabText,
+                    mode === 'join' && styles.activeTabText,
+                  ]}
+                >
+                  Join apartment
+                </Text>
+              </Pressable>
 
-  <Pressable
-    style={[
-      styles.tab,
-      mode === 'login' && styles.activeTab,
-    ]}
-    onPress={() => setMode('login')}
-  >
-    <Text
-      style={[
-        styles.tabText,
-        mode === 'login' && styles.activeTabText,
-      ]}
-    >
-      Log In
-    </Text>
-  </Pressable>
-</View>
+              <Pressable
+                style={[
+                  styles.tab,
+                  mode === 'login' && styles.activeTab,
+                ]}
+                onPress={() => setMode('login')}
+              >
+                <Text
+                  style={[
+                    styles.tabText,
+                    mode === 'login' && styles.activeTabText,
+                  ]}
+                >
+                  Log In
+                </Text>
+              </Pressable>
+            </View>
 
             <Text style={styles.inputLabel}>YOUR NAME</Text>
             <TextInput
@@ -369,10 +386,20 @@ useEffect(() => {
                 <Text style={styles.primaryButtonText}>
                   {mode === 'create'
                     ? 'Create apartment'
+                    : mode === 'login'
+                    ? 'Log in to apartment'
                     : 'Join apartment'}
                 </Text>
               )}
             </Pressable>
+
+            {loading && (
+              <Text style={styles.connectionStatus}>
+                {connectionSlow
+                  ? 'Still connecting… Check your backend IP and Wi-Fi connection.'
+                  : 'Connecting to your apartment…'}
+              </Text>
+            )}
 
             <Text style={styles.footerText}>
               No separate account needed. Just your name and apartment.
@@ -388,198 +415,44 @@ useEffect(() => {
   );
 }
 
+const P = { purple: '#6B21A8', ink: '#1E293B', muted: '#64748B', bg: '#F2EDF8', line: '#E9DFF1' };
+
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#F5F7FB',
-  },
-  content: {
-    flexGrow: 1,
-    padding: 24,
-    justifyContent: 'center',
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: 28,
-  },
-  logo: {
-    width: 58,
-    height: 58,
-    borderRadius: 19,
-    backgroundColor: '#4F46E5',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoText: {
-    fontSize: 32,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  brand: {
-    fontSize: 32,
-    fontWeight: '800',
-    color: '#20243A',
-    marginTop: 10,
-  },
-  tagline: {
-    fontSize: 15,
-    color: '#737B8C',
-    marginTop: 5,
-  },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 22,
-    borderWidth: 1,
-    borderColor: '#E9ECF3',
-  },
-  heading: {
-    fontSize: 25,
-    fontWeight: '800',
-    color: '#20243A',
-    textAlign: 'center',
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: '#737B8C',
-    textAlign: 'center',
-    marginTop: 9,
-    marginBottom: 22,
-  },
-  tabs: {
-    flexDirection: 'row',
-    backgroundColor: '#F0F2F8',
-    borderRadius: 12,
-    padding: 4,
-    marginBottom: 24,
-  },
-  tab: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 4,
-    borderRadius: 9,
-  },
-  activeTab: {
-    backgroundColor: '#FFFFFF',
-    elevation: 2,
-  },
-  tabText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#737B8C',
-  },
-  activeTabText: {
-    color: '#4F46E5',
-  },
-  inputLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
-    color: '#555D70',
-    marginBottom: 9,
-  },
-  input: {
-    backgroundColor: '#FAFBFE',
-    borderWidth: 1,
-    borderColor: '#E1E5EF',
-    borderRadius: 12,
-    height: 52,
-    paddingHorizontal: 15,
-    fontSize: 15,
-    color: '#20243A',
-    marginBottom: 20,
-  },
-  primaryButton: {
-    backgroundColor: '#4F46E5',
-    borderRadius: 13,
-    height: 54,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
-  },
-  disabledButton: {
-    opacity: 0.65,
-  },
-  primaryButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  footerText: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: '#858C9B',
-    textAlign: 'center',
-    marginTop: 18,
-  },
-  bottomText: {
-    fontSize: 12,
-    color: '#9298A6',
-    textAlign: 'center',
-    marginTop: 24,
-  },
-  successCard: {
-    margin: 24,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 24,
-    alignItems: 'stretch',
-    borderWidth: 1,
-    borderColor: '#E9ECF3',
-  },
-  successIcon: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    backgroundColor: '#E5F8EE',
-    alignSelf: 'center',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 18,
-  },
-  checkmark: {
-    fontSize: 32,
-    fontWeight: '800',
-    color: '#16834A',
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
-    color: '#737B8C',
-    marginTop: 18,
-    marginBottom: 8,
-  },
-  apartmentName: {
-    fontSize: 21,
-    fontWeight: '700',
-    color: '#20243A',
-  },
-  codeBox: {
-    backgroundColor: '#F0F0FF',
-    borderWidth: 1,
-    borderColor: '#DCDDFE',
-    borderRadius: 14,
-    padding: 18,
-    alignItems: 'center',
-  },
-  codeText: {
-    fontSize: 27,
-    fontWeight: '800',
-    letterSpacing: 4,
-    color: '#4F46E5',
-  },
-  helperText: {
-    color: '#737B8C',
-    fontSize: 13,
-    lineHeight: 20,
-    marginTop: 14,
-    marginBottom: 22,
-  },
+  flex: { flex: 1 },
+  safeArea: { flex: 1, backgroundColor: P.bg },
+  orbTop: { position: 'absolute', width: 310, height: 310, borderRadius: 155, backgroundColor: 'rgba(167,139,250,0.17)', top: 90, right: -130 },
+  orbBottom: { position: 'absolute', width: 310, height: 310, borderRadius: 155, backgroundColor: 'rgba(216,180,254,0.20)', bottom: -90, left: -130 },
+  content: { flexGrow: 1, paddingHorizontal: 22, paddingVertical: 34, justifyContent: 'center' },
+  header: { alignItems: 'center', marginBottom: 27 },
+  logo: { width: 62, height: 62, borderRadius: 21, backgroundColor: P.purple, alignItems: 'center', justifyContent: 'center', shadowColor: P.purple, shadowOffset: { width: 0, height: 7 }, shadowOpacity: 0.23, shadowRadius: 15, elevation: 6 },
+  logoText: { fontSize: 30, fontWeight: '900', color: '#FFFFFF' },
+  brand: { fontSize: 32, fontWeight: '900', letterSpacing: -1.3, color: P.ink, marginTop: 13 },
+  tagline: { fontSize: 14, color: P.muted, marginTop: 4 },
+  card: { backgroundColor: 'rgba(255,255,255,0.83)', borderRadius: 28, padding: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.98)', shadowColor: P.purple, shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.08, shadowRadius: 25, elevation: 4 },
+  eyebrowRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginBottom: 12 },
+  eyebrow: { fontSize: 9, fontWeight: '900', color: P.purple, letterSpacing: 1.1 },
+  heading: { fontSize: 26, fontWeight: '900', letterSpacing: -0.7, color: P.ink, textAlign: 'center' },
+  subtitle: { fontSize: 13, lineHeight: 21, color: P.muted, textAlign: 'center', marginTop: 9, marginBottom: 23 },
+  tabs: { flexDirection: 'row', backgroundColor: 'rgba(107,33,168,0.07)', borderRadius: 17, padding: 5, marginBottom: 25, borderWidth: 1, borderColor: 'rgba(107,33,168,0.08)' },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, paddingHorizontal: 2, borderRadius: 13 },
+  activeTab: { backgroundColor: '#FFFFFF', shadowColor: P.purple, shadowOpacity: 0.12, shadowRadius: 8, elevation: 2 },
+  tabText: { fontSize: 11, fontWeight: '700', color: P.muted, textAlign: 'center' },
+  activeTabText: { color: P.purple, fontWeight: '900' },
+  inputLabel: { fontSize: 10, fontWeight: '900', letterSpacing: 1.05, color: P.ink, marginBottom: 9 },
+  input: { backgroundColor: 'rgba(255,255,255,0.85)', borderWidth: 1, borderColor: P.line, borderRadius: 15, height: 54, paddingHorizontal: 16, fontSize: 15, color: P.ink, marginBottom: 20 },
+  primaryButton: { backgroundColor: P.purple, borderRadius: 16, minHeight: 55, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 9, marginTop: 5, paddingHorizontal: 12, shadowColor: P.purple, shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.16, shadowRadius: 10, elevation: 3 },
+  shoppingButton: { backgroundColor: '#065F46', marginTop: 12, shadowColor: '#065F46' },
+  disabledButton: { opacity: 0.65 },
+  primaryButtonText: { fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
+  connectionStatus: { fontSize: 12, lineHeight: 18, color: P.purple, textAlign: 'center', marginTop: 12 },
+  footerText: { fontSize: 12, lineHeight: 18, color: P.muted, textAlign: 'center', marginTop: 19 },
+  bottomText: { fontSize: 12, color: P.muted, textAlign: 'center', marginTop: 24, fontWeight: '600' },
+  successCard: { margin: 22, marginTop: 55, backgroundColor: 'rgba(255,255,255,0.86)', borderRadius: 28, padding: 24, alignItems: 'stretch', borderWidth: 1, borderColor: '#FFFFFF', shadowColor: P.purple, shadowOpacity: 0.08, shadowRadius: 20, elevation: 4 },
+  successIcon: { width: 66, height: 66, borderRadius: 23, backgroundColor: '#E6F8EF', alignSelf: 'center', alignItems: 'center', justifyContent: 'center', marginBottom: 18 },
+  checkmark: { fontSize: 32, fontWeight: '900', color: '#065F46' },
+  label: { fontSize: 10, fontWeight: '900', letterSpacing: 1.1, color: P.muted, marginTop: 17, marginBottom: 9 },
+  apartmentName: { fontSize: 23, fontWeight: '900', color: P.ink },
+  codeBox: { backgroundColor: '#F3E8FF', borderWidth: 1, borderColor: '#E9D5FF', borderRadius: 17, padding: 18, alignItems: 'center' },
+  codeText: { fontSize: 27, fontWeight: '900', letterSpacing: 3, color: P.purple },
+  helperText: { color: P.muted, fontSize: 12, lineHeight: 19, marginTop: 13, marginBottom: 21 },
 });

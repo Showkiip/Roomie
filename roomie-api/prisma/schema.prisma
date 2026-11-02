@@ -17,6 +17,27 @@ enum ReceiptStatus {
   FINALIZED
 }
 
+enum ReceiptAdjustmentType {
+  DISCOUNT
+  REFUND
+  DEPOSIT
+  CHARGE
+  TAX_ADJUSTMENT
+  OTHER
+}
+
+enum ChoreFrequency {
+  ONCE
+  DAILY
+  WEEKLY
+}
+
+enum BoardNoteType {
+  NOTICE
+  REMINDER
+  QUESTION
+}
+
 model Apartment {
   id                   String                @id @default(cuid())
   name                 String
@@ -27,6 +48,9 @@ model Apartment {
   expenses             Expense[]
   contributionRequests ContributionRequest[]
   shoppingItems        ShoppingItem[]
+  chores               Chore[]
+  boardNotes           BoardNote[]
+  notifications        Notification[]
 }
 
 model Member {
@@ -42,6 +66,12 @@ model Member {
   contributionRequestsCreated ContributionRequest[] @relation("ContributionCreator")
   contributions               Contribution[]
   shoppingItemsAdded          ShoppingItem[]
+  repaymentsSent              ExpenseRepayment[]    @relation("RepaymentSender")
+  repaymentsReceived          ExpenseRepayment[]    @relation("RepaymentReceiver")
+  notifications               Notification[]
+  choresCreated               Chore[]               @relation("ChoreCreator")
+  choresAssigned              Chore[]               @relation("ChoreAssignee")
+  boardNotes                  BoardNote[]
 
   @@index([apartmentId])
 }
@@ -60,6 +90,7 @@ model Expense {
   receipt             Receipt?
   contributionRequest ContributionRequest?
   createdAt           DateTime             @default(now())
+  repayments          ExpenseRepayment[]
 
   @@index([apartmentId, createdAt])
   @@index([paidById])
@@ -121,9 +152,10 @@ model Receipt {
   uploaderId String
   uploader   Member @relation("ReceiptUploader", fields: [uploaderId], references: [id], onDelete: Restrict)
 
-  items     ReceiptItem[]
-  expenseId String?       @unique
-  expense   Expense?      @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  items       ReceiptItem[]
+  adjustments ReceiptAdjustment[]
+  expenseId   String?             @unique
+  expense     Expense?            @relation(fields: [expenseId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -205,4 +237,111 @@ model ShoppingPurchase {
 
   @@unique([shoppingItemId, receiptItemId])
   @@index([receiptItemId])
+}
+
+model ExpenseRepayment {
+  id String @id @default(cuid())
+
+  // The original expense being repaid
+  expenseId String
+  expense   Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+
+  // Roommate who is paying back the debt
+  fromMemberId String
+  fromMember   Member @relation("RepaymentSender", fields: [fromMemberId], references: [id], onDelete: Restrict)
+
+  // Original payer receiving the repayment
+  toMemberId String
+  toMember   Member @relation("RepaymentReceiver", fields: [toMemberId], references: [id], onDelete: Restrict)
+
+  // Uses the original expense currency
+  amount Decimal @db.Decimal(10, 2)
+
+  status String @default("CONFIRMED")
+
+  createdAt DateTime @default(now())
+
+  @@index([expenseId, fromMemberId])
+  @@index([toMemberId])
+}
+
+enum NotificationType {
+  REPAYMENT_REQUEST
+  REPAYMENT_CONFIRMED
+  REPAYMENT_REJECTED
+  EXPENSE_ADDED
+  SHOPPING_UPDATED
+  CHORE_ASSIGNED
+}
+
+model Notification {
+  id String @id @default(cuid())
+
+  apartmentId String
+  apartment   Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+
+  recipientId String
+  recipient   Member @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  type NotificationType
+
+  title   String
+  message String
+
+  isRead Boolean @default(false)
+
+  targetScreen String?
+  targetId     String?
+
+  createdAt DateTime @default(now())
+
+  @@index([recipientId, isRead, createdAt])
+  @@index([apartmentId, createdAt])
+}
+
+model ReceiptAdjustment {
+  id        String  @id @default(cuid())
+  receiptId String
+  receipt   Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  description     String
+  type            ReceiptAdjustmentType
+  amount          Decimal               @db.Decimal(10, 2)
+  alreadyIncluded Boolean               @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([receiptId])
+}
+
+model Chore {
+  id           String         @id @default(cuid())
+  title        String
+  frequency    ChoreFrequency @default(ONCE)
+  dueAt        DateTime?
+  isCompleted  Boolean        @default(false)
+  completedAt  DateTime?
+  apartmentId  String
+  apartment    Apartment      @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  createdById  String
+  createdBy    Member         @relation("ChoreCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignedToId String?
+  assignedTo   Member?        @relation("ChoreAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdAt    DateTime       @default(now())
+
+  @@index([apartmentId, isCompleted])
+  @@index([assignedToId])
+}
+
+model BoardNote {
+  id          String        @id @default(cuid())
+  text        String
+  type        BoardNoteType @default(REMINDER)
+  apartmentId String
+  apartment   Apartment     @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      Member        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  createdAt   DateTime      @default(now())
+
+  @@index([apartmentId, createdAt])
 }
