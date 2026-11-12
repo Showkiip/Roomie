@@ -1,6 +1,8 @@
 export type Chore = { id: string; title: string; description: string; assignedTo: string | null; assignedMemberIds: string[]; regularMemberIds: string[]; points: number; nextTurn: { dueDate: string; assignedMemberIds: string[] } | null; dueDate: string | null; completed: boolean; completedBy: string | null; completedAt: string | null; deletedAt: string | null; version: number; createdBy: string; createdAt: string; assignmentChangedBy: string | null; assignmentChangedAt: string | null; assignmentReason: string | null; repeat: { id: string; title: string; description: string; points: number; intervalDays: number; intervalMonths: number; assignmentMode: 'rotate' | 'together' | 'fixed'; rotationMemberIds: string[]; active: boolean; version: number } | null };
 export type ChoreActivity = { id: string; choreId: string; choreTitle: string; memberId: string; displayName: string; kind: 'comment' | 'completed' | 'reopened' | 'updated' | 'deleted' | 'restored' | 'reminder' | 'assignment'; message: string; createdAt: string };
-export type ChoreFeed = { chores: Chore[]; activity: ChoreActivity[] };
+export type ChoreRosterPlan = { seriesId: string; title: string; assignmentMode: 'rotate' | 'fixed' | 'together'; expectedVersion: number; addedMemberIds: string[]; memberIds: string[]; effectiveFrom: string; nextTurns: { dueDate: string; assignedMemberIds: string[] }[] };
+export type ChoreRosterUpdate = { version: string; plans: ChoreRosterPlan[] };
+export type ChoreFeed = { chores: Chore[]; activity: ChoreActivity[]; rosterUpdate?: ChoreRosterUpdate };
 export type Share = { memberId: string; amountMinor: number };
 export type Correction = { voidedAt: string | null; correctionReason: string | null };
 export type Expense = Correction & { id: string; description: string; totalMinor: number; paidBy: string; createdBy: string; shares: Share[]; receiptItems?: {name:string;amountMinor:number}[]; createdAt: string };

@@ -113,21 +113,18 @@ describe('AI-assisted household workflows',{concurrency:false},()=>{
   assert.equal(await count('expenses'),0);assert.equal(await count('receipts'),0);
   assert.equal((await post('/receipts/quick-split',receipt({automatic:false,printedTotalMinor:null}))).status,201);
  });
- it('shares noticeboard posts only within the apartment and enforces author controls',async()=>{
-  const saved=await post('/noticeboard',{body:'Recycling is collected on Friday.'});assert.equal(saved.status,201);
-  const n=saved.body.note;assert.equal((await request('/noticeboard',{token:sam.token})).body.notes[0].id,n.id);
-  assert.equal((await request('/noticeboard',{token:other.token})).body.notes.length,0);
-  const body={body:'Saturday now.',expectedVersion:n.version};
-  assert.equal((await request(`/noticeboard/${n.id}`,{method:'PATCH',body,token:sam.token})).status,403);
-  assert.equal((await request(`/noticeboard/${n.id}`,{method:'PATCH',body,token:other.token})).status,404);
-  assert.equal((await request(`/noticeboard/${n.id}`,{method:'PATCH',body})).status,200);
-  assert.equal((await request(`/noticeboard/${n.id}`,{method:'PATCH',body})).status,409);
-  assert.equal((await request(`/noticeboard/${n.id}`,{method:'DELETE',body:{expectedVersion:2}})).status,204);
- });
- it('deduplicates noticeboard posts and validates their text',async()=>{
-  const body={requestId:randomUUID(),body:'Thank you for cleaning the kitchen!'};
-  const replies=await Promise.all([post('/noticeboard',body),post('/noticeboard',body)]);assert.ok(replies.every(r=>r.status===201));assert.equal(await count('apartment_notes'),1);
-  assert.equal((await post('/noticeboard',{...body,body:'Different'})).status,409);
-  assert.equal((await post('/noticeboard',{body:' '})).status,400);
+ it('removes the notes API, including post, edit, pin and reply operations',async()=>{
+  const id=randomUUID();
+  for(const [path,method,body] of [
+   ['/noticeboard','GET'],
+   ['/noticeboard','POST',{body:'Removed note'}],
+   [`/noticeboard/${id}`,'PATCH',{body:'Changed',expectedVersion:1}],
+   [`/noticeboard/${id}`,'DELETE',{expectedVersion:1}],
+   [`/noticeboard/${id}/pin`,'PATCH',{pinned:true,expectedVersion:1}],
+   [`/noticeboard/${id}/replies`,'GET'],
+   [`/noticeboard/${id}/replies`,'POST',{body:'Removed reply'}],
+   [`/noticeboard/${id}/replies/${randomUUID()}`,'DELETE'],
+  ])assert.equal((await request(path,{method,body})).status,404);
+  assert.equal(await count('apartment_notes'),0);
  });
 });

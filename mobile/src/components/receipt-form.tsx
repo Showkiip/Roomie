@@ -30,7 +30,7 @@ export function ReceiptForm({ members, scanningEnabled, onClose, onSaved }: { me
   return <>
     <Sheet title="Split by items" onClose={onClose} busy={action.busy}>
       <Text style={styles.muted}>Roommates select their own items.</Text>
-      <Button title="Scan or upload receipt" secondary disabled={action.locked || !draft.ready} onPress={() => setScanning(true)} />
+      <Button title="Scan or upload receipt" secondary disabled={action.locked || !draft.ready || !scanningEnabled} onPress={() => setScanning(true)} />
       {!scanningEnabled ? <Text style={styles.notice}>AI reading is unavailable right now. You can still add items below and share the receipt.</Text> : null}
       <Field label="Receipt name" value={description} onChangeText={setDescription} maxLength={120} editable={!action.locked && draft.ready} />
       <Text style={styles.label}>Who paid?</Text><MemberPicker members={members} selected={[paidBy]} onSelect={id => { if (id) setPaidBy(id); }} disabled={action.locked || !draft.ready} />

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle, type TextInputProps } from 'react-native';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle, type TextInputProps, type TextInputInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from './icon';
 import type { Member } from '../lib/api';
@@ -98,7 +98,7 @@ export function IconButton({ icon, label, onPress, disabled = false }: { icon: R
   </Pressable>;
 }
 
-export function Field({ label, error, hint, onFocus, onBlur, style, inputRef, ...props }: TextInputProps & { label: string; error?: string; hint?: string; inputRef?: React.Ref<TextInput> }) {
+export function Field({ label, error, hint, onFocus, onBlur, style, inputRef, ...props }: TextInputProps & { label: string; error?: string; hint?: string; inputRef?: React.Ref<TextInputInstance> }) {
   const [focused, setFocused] = useState(false);
   return <View style={{ gap: 7 }}><Text style={styles.label}>{label}</Text>
     <TextInput ref={inputRef} placeholderTextColor="#939BAD" accessibilityLabel={label} selectionColor={colors.primary}

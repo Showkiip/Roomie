@@ -30,8 +30,29 @@ selected roommate once per full cycle. Monthly dates preserve the original day:
 
 Rotation follows scheduled dates, not completion order. Finishing late, reopening,
 refreshing the app or skipping a deleted turn does not reshuffle other turns.
-A one-time task has no subsequent turn. New members are included in new plans;
-creators explicitly update participants in an existing plan.
+A one-time task has no subsequent turn. Upcoming turns appear when their due date
+arrives and the app syncs; marking a turn done does not bring its next date forward.
+New plans can include all current roommates with **Include all current roommates**.
+
+## When a roommate joins later
+
+On Chores, the creator sees **New roommates joined** for existing recurring plans
+that predate the new member. Choose one of these options:
+
+- **Add to automatic rotation:** review the future dates, participants and order,
+  then **Confirm future rotation**. Only the creator's rotating plans change.
+  Existing upcoming order is preserved and new roommates are appended to that cycle.
+- **Assign manually:** choose a plan, select its future participants and order,
+  then **Save future assignments**, or choose **Add a new chore**. Fixed/shared
+  plans require an explicit manual change before they become rotating plans.
+
+Both paths keep current, overdue and completed turns assigned as before. Changes
+begin strictly after today and the last already-created occurrence, so a first turn
+scheduled in the future also stays assigned. Monthly schedules keep their original
+day, including end-of-month handling. Current temporary covers remain unchanged.
+Only the creator can change their plans; other creators manage their own plans.
+The automatic preview expires if a roommate, plan or relevant date changes. Retry
+confirmation safely if a connection drops; the same update is applied only once.
 
 ## How automatic balancing and points work
 
@@ -59,6 +80,10 @@ Tap **Refresh assignments**, review the latest plan, then save. Interrupted plan
 saves can be confirmed safely without creating duplicates. Closing an unsaved form
 keeps its draft; **Discard this draft** clears it.
 
+## Finish your chores
+
+Chores opens on **My chores**, showing unfinished turns assigned to you and any unassigned chores. Tap **Mark [chore] done** directly from a card, or open it for cover, editing, comments and completion history. Each recurring card and its details show the next scheduled roommate and date. Completion keeps the recurring schedule unchanged. **Household** opens the complete plan table.
+
 ## Read the table
 
 **Household** shows one row per recurring chore or one-time task, including done
@@ -71,6 +96,11 @@ Finishing it reveals the next unfinished turn. **My chores**, **Done**, and
 **View every turn & unfinished history** provide personal and historical views.
 The next-turn preview follows the saved regular schedule; temporary cover already
 arranged on another occurrence is visible by opening that actual occurrence.
+
+The header **Refresh chores** icon reloads chores and roommates without changing
+the selected view, assignments or completion. **Recently deleted chores** is a
+separate labeled button at the bottom of the board. That view has a **Back to
+household chores** button; opening it does not delete anything.
 
 ## Change participants, order or assignment rule
 

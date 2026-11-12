@@ -4,9 +4,10 @@ import { sharedWrite, validId } from './shared-write.js';
 export function registerShopping(app,pool,deps){
   const {authenticate,HttpError,textField,transaction}=deps;
   const fail=(status,message)=>{throw new HttpError(status,message);};
-  const itemFrom=r=>({id:r.id,apartmentId:r.apartment_id,name:r.name,purchased:r.purchased,createdBy:r.created_by,createdAt:r.created_at,listId:r.list_id,quantity:r.quantity,notes:r.notes,version:r.version,sortOrder:r.sort_order});
+  const itemFrom=r=>({id:r.id,apartmentId:r.apartment_id,name:r.name,purchased:r.purchased,purchasedBy:r.purchased_by,purchasedAt:r.purchased_at,priority:r.priority,createdBy:r.created_by,createdAt:r.created_at,listId:r.list_id,quantity:r.quantity,notes:r.notes,version:r.version,sortOrder:r.sort_order});
   const listFrom=r=>({id:r.id,name:r.name,tag:r.tag,isDefault:r.is_default,createdBy:r.created_by,version:r.version});
   const optionalText=(body,key,max)=>body[key]===undefined?'':typeof body[key]==='string' && body[key].trim().length<=max?body[key].trim():fail(400,`Keep ${key} to ${max} characters.`);
+  const priorityField=body=>body.priority===undefined?undefined:['high','normal','low'].includes(body.priority)?body.priority:fail(400,'Choose high, normal or low priority.');
   async function defaultList(client,req){
     await client.query('SELECT id FROM apartments WHERE id=$1 FOR UPDATE',[req.session.apartment.id]);
     let {rows:[list]}=await client.query('SELECT * FROM shopping_lists WHERE apartment_id=$1 AND is_default',[req.session.apartment.id]);
@@ -28,16 +29,16 @@ export function registerShopping(app,pool,deps){
     res.json(await transaction(pool,async client=>{
       await defaultList(client,req);
       const {rows:lists}=await client.query('SELECT * FROM shopping_lists WHERE apartment_id=$1 ORDER BY is_default DESC,created_at,id',[req.session.apartment.id]);
-      const {rows:items}=await client.query('SELECT * FROM shopping_items WHERE apartment_id=$1 ORDER BY purchased,sort_order,created_at DESC,id',[req.session.apartment.id]);
+      const {rows:items}=await client.query("SELECT * FROM shopping_items WHERE apartment_id=$1 ORDER BY purchased,CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,sort_order,created_at DESC,id",[req.session.apartment.id]);
       const {rows:popular}=await client.query('SELECT min(name) AS name FROM shopping_items WHERE apartment_id=$1 GROUP BY lower(name) ORDER BY sum(purchase_count) DESC,count(*) DESC,lower(name) LIMIT 8',[req.session.apartment.id]);
       return {items:items.map(itemFrom),lists:lists.map(listFrom),suggestions:popular.map(r=>r.name)};
     }));
   });
   app.post('/shopping',authenticate,async(req,res)=>{
-    const name=textField(req.body,'name','Item name',120),quantity=optionalText(req.body,'quantity',40),notes=optionalText(req.body,'notes',500);
+    const name=textField(req.body,'name','Item name',120),quantity=optionalText(req.body,'quantity',40),notes=optionalText(req.body,'notes',500),priority=priorityField(req.body)??'normal';
     res.status(201).json(await sharedWrite(pool,req,deps,async client=>{
       const list=await listFor(client,req,req.body.listId);
-      const {rows:[item]}=await client.query('INSERT INTO shopping_items (id,apartment_id,name,created_by,list_id,quantity,notes,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT COALESCE(max(sort_order),0)+1 FROM shopping_items WHERE list_id=$5)) RETURNING *',[randomUUID(),req.session.apartment.id,name,req.session.member.id,list.id,quantity,notes]);
+      const {rows:[item]}=await client.query('INSERT INTO shopping_items (id,apartment_id,name,created_by,list_id,quantity,notes,priority,sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,(SELECT COALESCE(max(sort_order),0)+1 FROM shopping_items WHERE list_id=$5)) RETURNING *',[randomUUID(),req.session.apartment.id,name,req.session.member.id,list.id,quantity,notes,priority]);
       return {item:itemFrom(item)};
     },{optional:true}));
   });
@@ -45,16 +46,21 @@ export function registerShopping(app,pool,deps){
     if(typeof req.body?.purchased!=='boolean')fail(400,'Purchased must be true or false.');
     res.json(await transaction(pool,async client=>{
       const old=await lockedItem(client,req);check(req,old);
-      const {rows:[item]}=await client.query('UPDATE shopping_items SET purchased=$1,version=version+CASE WHEN purchased<>$1 THEN 1 ELSE 0 END,purchase_count=purchase_count+CASE WHEN NOT purchased AND $1 THEN 1 ELSE 0 END WHERE id=$2 RETURNING *',[req.body.purchased,old.id]);
+      const {rows:[item]}=await client.query(`UPDATE shopping_items SET purchased=$1,
+        purchased_by=CASE WHEN NOT $1 THEN NULL WHEN NOT purchased THEN $3::uuid ELSE purchased_by END,
+        purchased_at=CASE WHEN NOT $1 THEN NULL WHEN NOT purchased THEN now() ELSE purchased_at END,
+        version=version+CASE WHEN purchased<>$1 THEN 1 ELSE 0 END,
+        purchase_count=purchase_count+CASE WHEN NOT purchased AND $1 THEN 1 ELSE 0 END
+        WHERE id=$2 RETURNING *`,[req.body.purchased,old.id,req.session.member.id]);
       return {item:itemFrom(item)};
     }));
   });
   app.patch('/shopping/:id/details',authenticate,async(req,res)=>{
-    const name=textField(req.body,'name','Item name',120),quantity=optionalText(req.body,'quantity',40),notes=optionalText(req.body,'notes',500);
+    const name=textField(req.body,'name','Item name',120),quantity=optionalText(req.body,'quantity',40),notes=optionalText(req.body,'notes',500),priority=priorityField(req.body);
     res.json(await transaction(pool,async client=>{
       const old=await lockedItem(client,req);check(req,old,true);
       const list=await listFor(client,req,req.body.listId??old.list_id);
-      const {rows:[item]}=await client.query('UPDATE shopping_items SET name=$1,quantity=$2,notes=$3,list_id=$4,sort_order=CASE WHEN list_id<>$4 THEN (SELECT COALESCE(max(sort_order),0)+1 FROM shopping_items WHERE list_id=$4) ELSE sort_order END,version=version+1 WHERE id=$5 RETURNING *',[name,quantity,notes,list.id,old.id]);return {item:itemFrom(item)};
+      const {rows:[item]}=await client.query('UPDATE shopping_items SET name=$1,quantity=$2,notes=$3,list_id=$4,priority=$6,sort_order=CASE WHEN list_id<>$4 THEN (SELECT COALESCE(max(sort_order),0)+1 FROM shopping_items WHERE list_id=$4) ELSE sort_order END,version=version+1 WHERE id=$5 RETURNING *',[name,quantity,notes,list.id,old.id,priority??old.priority]);return {item:itemFrom(item)};
     }));
   });
   app.post('/shopping/:id/move',authenticate,async(req,res)=>{

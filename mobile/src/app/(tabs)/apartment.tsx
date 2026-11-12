@@ -44,10 +44,9 @@ export default function Apartment() {
     </View>
     <Text style={styles.section}>Your apartment</Text>
     <View style={{ gap: 10 }}>
-      <ActionCard title="Shared expenses" icon="money" onPress={() => router.navigate('/(tabs)/money')} />
-      <ActionCard title="Calendar" icon="calendar" tint={colors.peach} onPress={() => router.navigate('/(tabs)/events')} />
-      <ActionCard title="Spending reports" icon="board" tint={colors.lilac} onPress={() => router.navigate('/(tabs)/reports')} />
-      <ActionCard title="Personal expenses" detail="Private" icon="receipt" tint="#E6F4F0" onPress={() => router.navigate('/(tabs)/personal')} />
+      <ActionCard title="Chores & rotation" detail="Your shared recurring plan" icon="chores" onPress={() => router.navigate('/(tabs)/chores')} />
+      <ActionCard title="Shopping lists" detail="Add items and tick them off together" icon="shopping" tint={colors.peach} onPress={() => router.navigate('/(tabs)/shopping')} />
+      <ActionCard title="Smart receipts" detail="AI scanning, shared costs and balances" icon="receipt" tint={colors.lilac} onPress={() => router.navigate('/(tabs)/receipts')} />
     </View>
     <Text style={styles.section}>Settings</Text>
     <ActionCard title="Reminders" icon="bell" onPress={() => setReminders(true)} />

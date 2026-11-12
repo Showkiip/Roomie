@@ -36,12 +36,12 @@ describe('public deployment with PostgreSQL', () => {
     await admin.end();
   });
   it('bootstraps an empty hosted database and preserves data on migration retries', async () => {
-    assert.equal((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count, '10');
+    assert.equal((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count, '11');
     const id = randomUUID();
     await pool.query("INSERT INTO apartments (id,name,invite_code) VALUES ($1,'Preserve me','ABC123')", [id]);
     await Promise.all([migrate(pool), migrate(pool)]);
     assert.equal((await pool.query('SELECT name FROM apartments WHERE id=$1', [id])).rows[0].name, 'Preserve me');
-    assert.ok((await pool.query("SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name='chores'", [schema])).rows.some(row => row.column_name === 'assigned_member_ids'));
+    assert.ok((await pool.query("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='chores'")).rows.some(row => row.column_name === 'assigned_member_ids'));
   });
   it('serves the app and deep links with fresh HTML, and caches hashed bundles', async () => {
     for (const path of ['/', '/dashboard', '/join?inviteCode=ABC123']) {

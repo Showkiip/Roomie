@@ -7,11 +7,15 @@ export type Apartment = {
 };
 
 export type Member = { id: string; apartmentId: string; displayName: string; createdAt: string };
+export type ShoppingPriority = 'high' | 'normal' | 'low';
 export type ShoppingItem = {
   id: string;
   apartmentId: string;
   name: string;
   purchased: boolean;
+  purchasedBy: string | null;
+  purchasedAt: string | null;
+  priority: ShoppingPriority;
   listId: string;
   quantity: string;
   notes: string;
@@ -31,7 +35,7 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const baseUrl = process.env.EXPO_PUBLIC_API_URL;
+  const baseUrl = process.env.EXPO_PUBLIC_API_URL || (__DEV__ ? 'http://localhost:3000' : undefined);
   if (!baseUrl) throw new ApiError(0, 'Roomie is not connected yet. Please check the server setup.');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 8000);

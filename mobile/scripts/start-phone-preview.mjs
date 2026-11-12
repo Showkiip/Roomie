@@ -35,4 +35,4 @@ if (/Not logged in/i.test(`${account.stdout}\n${account.stderr}`)) {
 console.log('Install Expo Go on the iPhone and sign in with the same Expo account as this computer.');
 console.log('Scan the QR code with the iPhone Camera, then open it in Expo Go.');
 console.log('Keep this terminal open and this computer awake during testing. Press Ctrl+C to stop.');
-process.exit(run(['start', '--go', '--tunnel', '--clear', '--port', port]).status ?? 1);
+process.exit(run(['start', '--go', '--tunnel', 'ngrok', '--clear', '--port', port]).status ?? 1);

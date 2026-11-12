@@ -3,7 +3,7 @@ import { useSession } from '../context/session';
 import { changePending, PendingAction, readPending, subscribePending } from '../lib/draft-storage';
 import { ApiError } from '../lib/api';
 
-export function usePendingActions(onSaved: (entry: PendingAction) => Promise<void>, scope: 'chores' | 'money' | 'board' | 'shopping' | 'events' | 'personal' = 'money') {
+export function usePendingActions(onSaved: (entry: PendingAction) => Promise<void>, scope: 'chores' | 'money' | 'shopping' | 'events' | 'personal' = 'money') {
   const { session,request } = useSession();
   const [entries,setEntries] = useState<PendingAction[]>([]);
   const [error,setError] = useState('');
@@ -11,7 +11,7 @@ export function usePendingActions(onSaved: (entry: PendingAction) => Promise<voi
   const memberId = session?.member.id;
   useEffect(() => {
     let alive = true;
-    const load = () => { if (memberId) void readPending(memberId).then(result => { if (alive) setEntries(result.filter(entry => scope === 'money' ? !['/chores','/noticeboard','/shopping','/events','/personal-expenses'].some(prefix=>entry.path.startsWith(prefix)) : entry.path.startsWith(scope === 'board' ? '/noticeboard' : scope === 'personal' ? '/personal-expenses' : `/${scope}`))); }).catch(() => { if (alive) setError('Saved entries could not be loaded. Try reopening this screen.'); }); };
+    const load = () => { if (memberId) void readPending(memberId).then(result => { if (alive) setEntries(result.filter(entry => scope === 'money' ? !['/chores','/noticeboard','/shopping','/events','/personal-expenses'].some(prefix=>entry.path.startsWith(prefix)) : entry.path.startsWith(scope === 'personal' ? '/personal-expenses' : `/${scope}`))); }).catch(() => { if (alive) setError('Saved entries could not be loaded. Try reopening this screen.'); }); };
     load(); const unsubscribe = subscribePending(load);
     return () => { alive=false; unsubscribe(); };
   },[memberId,scope]);

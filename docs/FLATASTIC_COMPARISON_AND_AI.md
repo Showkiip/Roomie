@@ -132,9 +132,8 @@ requirements have all been verified.
 
 ## Local upgrade and checks
 
-With Docker/PostgreSQL running, run `npm run migrate` from `backend`. This applies
-`007_noticeboard.sql` through `011_photos_and_personal_expenses.sql` after the chore-collaboration migration. Restart the backend
-if it is not already in watch mode. Use the two-terminal instructions in
+Starting the backend (`npm start` from the root) applies
+`007_noticeboard.sql` through `011_photos_and_personal_expenses.sql` after the chore-collaboration migration. See
 [SETUP.md](../SETUP.md) to run the app.
 
 Automated checks cover receipt total conservation, financial rollback, changed

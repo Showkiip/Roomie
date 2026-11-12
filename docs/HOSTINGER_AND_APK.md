@@ -55,6 +55,58 @@ through hPanel; do not replace an existing website or install a background Node
 daemon through shared-hosting SSH. Deploy from source rather than manually editing
 the managed `public_html`, `hbuilds` or `nodejs` output folders.
 
+### Current Home release (30 October 2026)
+
+The redesigned Home page is live from `home-20261030-160305`, staged at
+`/home/u556151449/roomie-deploy/releases/home-20261030-160305/app`.
+The existing managed build's `nodejs` symlink now points to this release.
+The source archive is `build/hostinger/roomie_20261030_160305.zip`
+(SHA-256 `1d32f34c5396a70c4eb7c6731596abcc87f12202933d19daf08109ee2786cce1`).
+
+The backend source, migrations and dependency lockfile were byte-for-byte identical
+to the previous chore release. The final display refinement reuses installed `node_modules` through the earlier
+Home release `home-20261030-104905`, which points to the chore release. Retain
+all three release directories. Previous immutable web assets
+are retained for browser sessions opened before deployment. The existing Android
+APK download is preserved; this Home update did not rebuild that APK.
+
+Lint, TypeScript and all 27 mobile tests passed. Browser checks against an isolated
+local database covered personal counts, weekly boundaries, completion persistence,
+expense balance refresh, navigation, 320px/desktop layouts, empty states and failed
+request recovery. Live checks matched the exact Home bundle and HTML, confirmed
+healthy database access and API authentication, and verified the APK download.
+
+To roll back this Home release, atomically replace the current build's `nodejs`
+symlink with one pointing to
+`/home/u556151449/roomie-deploy/releases/home-20261030-104905/app`, then restart
+only Roomie's existing Passenger runner. For a future managed hPanel deployment,
+use the 30 October archive above or a newer package; old source will undo this UI.
+
+### Previous chore release (29 October 2026)
+
+The chore update was published through the user's supplied SSH access after live
+publication was approved. Hostinger OAuth did not complete. The existing Passenger
+Node 22 runner remains in use; no background Node daemon was installed.
+
+The release is staged privately at
+`/home/u556151449/roomie-deploy/releases/chores-20261029-212616/app`.
+The current managed build's `nodejs` path points to that release. Its original app
+directory is retained alongside it as `nodejs.before-chores-20261029-212616` under
+`hbuilds/versions/01a1895d-e213-7102-b3cd-a184fa22707f/`. Original routing was restored.
+Existing environment configuration and the Android APK download were preserved.
+
+For the next hPanel deployment, upload the updated
+`build/hostinger/roomie_20261029_212616.zip` (or generate a newer package), rather
+than using the old uploaded source. A managed hPanel deployment replaces the SSH
+release. Prefer the managed source-upload/build workflow once account access is
+available. `.hostinger/site.json` records the target and current release.
+
+Rollback: verify that `hbuilds/current` still targets the build above and that its
+`nodejs` path is the release symlink, remove only that symlink, then rename the
+retained original app directory back to `nodejs` and restart only Roomie's Passenger
+runner. Keep the current source archive and release until rollback is no longer
+needed. Do not remove or replace the hosted database.
+
 Verify `https://YOUR-ROOMIE-DOMAIN/api/health/database` returns `{"status":"ok"}`
 and test create/join from a second browser/network before distributing the APK.
 

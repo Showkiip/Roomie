@@ -1,6 +1,6 @@
 import type { ReminderFeed } from './household';
 export type ReminderPreferences = { chores: boolean; receipts: boolean; hour: number };
-export type PlannedReminder = { key: string; kind: 'chore' | 'receipt' | 'nudge'; title: string; body: string; at: number; route: '/(tabs)/chores' | '/(tabs)/money' };
+export type PlannedReminder = { key: string; kind: 'chore' | 'receipt' | 'nudge'; title: string; body: string; at: number; route: '/(tabs)/chores' | '/(tabs)/receipts' };
 export type ReminderRecord = {key:string;at:number};
 export const defaultPreferences: ReminderPreferences = {chores:false,receipts:false,hour:18};
 export function eligibleReminders(plans:PlannedReminder[],previous:ReminderRecord[],scheduledKeys:Set<string>,now=Date.now()){
@@ -33,7 +33,7 @@ export function planReminders(feed: ReminderFeed,preferences: ReminderPreference
   if(preferences.chores)for(const nudge of feed.nudges ?? [])planned.push({key:`nudge:${nudge.id}`,kind:'nudge',title:`A reminder from ${nudge.displayName}`,body:`${nudge.choreTitle}: ${nudge.message}`,at:now.getTime()+5000,route:'/(tabs)/chores'});
   if(preferences.receipts)for(const receipt of feed.receipts){
     const date=new Date(receipt.createdAt);date.setDate(date.getDate()+1);date.setHours(preferences.hour,0,0,0);
-    planned.push({key:`receipt:${receipt.id}`,kind:'receipt',title:'Pick your receipt items',body:`${receipt.description} is waiting for your selection.`,at:Math.max(date.getTime(),now.getTime()+5000),route:'/(tabs)/money'});
+    planned.push({key:`receipt:${receipt.id}`,kind:'receipt',title:'Pick your receipt items',body:`${receipt.description} is waiting for your selection.`,at:Math.max(date.getTime(),now.getTime()+5000),route:'/(tabs)/receipts'});
   }
   return planned.sort((a,b)=>a.at-b.at).slice(0,40);
 }

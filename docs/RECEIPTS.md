@@ -1,14 +1,14 @@
 # Receipts in the household app
 
 The teammate's Smart Receipt workflow is integrated into the existing `mobile/`
-and `backend/` app. The original Home, chores, shopping, board, apartment design,
-sessions and PostgreSQL data remain in place. There is one app to run using
+and `backend/` app. The main tabs are Home, Chores, Shopping, Receipts and Apartment.
+Sessions and PostgreSQL data remain in place. There is one app to run using
 [SETUP.md](../SETUP.md); the earlier separate `roomie-mobile` / `roomie-api` copies
 are no longer the active project. Their original code remains in Git history.
 
 ## Use it
 
-- **Home > Smart receipt** or **Shared expenses > Receipt +**:
+- **Receipts > Add smart receipt** (also linked from Home > AI receipt):
   enter a receipt name, select **only the roommates who joined**, and choose who
   paid. Nobody is selected by default. Tap **Continue**, then choose **Upload receipt image** for an image
   on your device, **Scan receipt with camera** for a paper receipt, or **Enter receipt
@@ -22,14 +22,14 @@ are no longer the active project. Their original code remains in Git history.
 - If the printed total is unreadable or does not match, automatic saving pauses.
   Correct the items/total and use **Save split**. Manual
   entry remains available without AI. A success screen shows the exact recorded
-  shares; the saved receipt and items appear in shared expense history.
-- **Shared expenses > Split receipt by items**: scan/upload or enter items, then share the
+  shares; the saved receipt and items appear under Receipts > Saved receipts.
+- **Receipts > Split by individual items**: scan/upload or enter items, then share the
   receipt draft. Each roommate claims only their own items. The creator finalizes
   by claimed items or splits equally. The saved expense retains its item history.
 - Both flows work with manual item entry when AI is unavailable. Currency
   mismatches and printed-total mismatches require review before saving.
-  Upload and camera preview remain available without AI; no automatic financial
-  entry is created from those previews.
+  Camera/upload scanning controls are disabled when no provider is configured;
+  manual entry is always available.
 
 ## Configure AI on the existing backend
 
@@ -77,7 +77,7 @@ npm run android
 
 Use SETUP.md's Android SDK/Java environment and port forwarding before building.
 If Metro already runs on port 8081, use `npm run android -- --no-bundler`.
-SDK 57 Expo Go can also preview the app. Normal API/Metro ports remain 3001/8081
+A matching Expo Go version can also preview the app. Normal API/Metro ports remain 3001/8081
 on the original development computer, or 3000/8081 on a fresh default setup.
 No separate Prisma API or teammate database is required.
 
@@ -100,4 +100,4 @@ workflow remains intact.
 References: [Gemini image input](https://ai.google.dev/gemini-api/docs/image-understanding),
 [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output),
 [Interactions REST response](https://ai.google.dev/api/interactions-api),
-[Expo SDK 57 ImagePicker](https://docs.expo.dev/versions/v57.0.0/sdk/imagepicker/).
+[Expo SDK 58 ImagePicker](https://docs.expo.dev/versions/v58.0.0/sdk/imagepicker/).

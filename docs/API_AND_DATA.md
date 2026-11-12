@@ -9,17 +9,16 @@ most 100,000,000 minor units. Errors: 400 validation, 401 session, 403 ownership
 
 ## Migrations and persistence
 
-Docker initializes `001_initial.sql` on a new volume. Run `npm run migrate` after pulling changes:
+The backend applies migrations automatically on start (`npm run migrate` does the same on demand). Locally it uses the built-in PGlite database in `backend/.data/` unless `DATABASE_URL` is set. Migrations:
 `002_shopping.sql` adds shopping; `003_household.sql` adds chores, expenses and shares, settlements,
 contribution goals/entries, receipts/items/claims and financial request results. `004_everyday.sql` adds repeating chore series, correction metadata
 and private recovery hashes. `005_flexible_chores.sql` adds calendar-month recurrence, multiple
 assignees, shared assignment mode and an audit history for switched turns. Existing single assignees
 are backfilled into the new array. Upgrades are recorded
-and transactional, preserving existing apartments, sessions and data. Never delete a volume to upgrade.
-Docker defaults to host port 5433; `ROOMIE_DATABASE_PORT` overrides it. Match `DATABASE_URL`.
+and transactional, preserving existing apartments, sessions and data.
 The migration runner can also initialize an empty hosted database. Production startup runs it before
 listening and serves the exported web app at `/` with these API endpoints prefixed by `/api`.
-Local API development retains the unprefixed endpoint paths. See [deployment](DEPLOYMENT.md).
+Local API development retains the unprefixed endpoint paths. See [Hostinger deployment](HOSTINGER_AND_APK.md).
 
 ## Apartment and session
 
@@ -41,14 +40,19 @@ Create/join are transactional and allow 10 requests/IP/10 minutes; the prototype
 ## Shopping
 
 - `GET /shopping` → `{ items, lists, suggestions }`, apartment-scoped. Items are
-  pending first then stored custom order. Lists put the default Household list first.
-- `POST /shopping { name, listId?, quantity?, notes?, requestId? }` → 201 `{ item }`.
+  pending first, then high/normal/low priority, then stored custom order. Lists put the default Household list first.
+- `POST /shopping { name, listId?, quantity?, notes?, priority?, requestId? }` → 201 `{ item }`.
   Name 1–120, quantity up to 40, notes up to 500 characters. Missing list uses the
-  default. A request ID enables transactional replay protection (the mobile form uses it).
+  default. Priority is `high`, `normal` (default), or `low`; other values are rejected.
+  A request ID enables transactional replay protection (the mobile form uses it).
 - `PATCH /shopping/:id { purchased, expectedVersion? }` → `{ item }`. Explicit
-  state is repeatable; changed states increment the version and purchase count.
-- `PATCH /shopping/:id/details { name, listId?, quantity?, notes?, expectedVersion }`
+  state is repeatable; changed states increment the version. Confirming a purchase increments
+  the purchase count and records the authenticated member and server time as `purchasedBy`
+  and `purchasedAt`. Repeated confirmations preserve the original buyer/time. Returning an
+  item to buy clears those fields, retaining priority. Stale versions return 409.
+- `PATCH /shopping/:id/details { name, listId?, quantity?, notes?, priority?, expectedVersion }`
   → `{ item }`. Any apartment roommate can edit/move an item; stale edits return 409.
+  Omitting priority preserves the existing value for older clients.
 - `POST /shopping/:id/move { direction: 'up'|'down', expectedVersion }` → `{ saved }`.
   Moves within the same list/completion group, serializes order and rejects stale retries.
 - `DELETE /shopping/:id { expectedVersion? }` → 204; any apartment member.
@@ -58,17 +62,31 @@ Create/join are transactional and allow 10 requests/IP/10 minutes; the prototype
 - `DELETE /shopping-lists/:id { expectedVersion }` → 204, creator only. The default
   cannot be deleted; nonempty lists require moving/removing their items first (409).
 
-Item fields: `id, apartmentId, name, purchased, createdBy, createdAt, listId,
+Item fields: `id, apartmentId, name, purchased, priority, purchasedBy, purchasedAt, createdBy, createdAt, listId,
 quantity, notes, version, sortOrder`. List fields: `id, name, tag, isDefault,
 createdBy, version`. List references from another apartment return 404. Frequent
 item suggestions use recorded purchase counts. Migration 010 backfills existing
 items into the Household list. Default lists for new apartments initialize lazily.
 No offline writes are automatically queued; uncertain creates are explicitly retried.
+Migration 012 adds priority and confirmation fields without clearing items. Existing items
+start at normal priority; historical purchases keep their state with no invented buyer/time.
+The mobile screen groups pending items by priority, provides a one-tap Bought action,
+and displays buyer/time in Bought. Search, priority filters and alternative sorting are optional.
 
 ## Chores
 
-- `GET /chores` → `{ chores, activity }`, active chores incomplete first, due date then creation order;
+- `GET /chores` → `{ chores, activity, rosterUpdate }`, active chores incomplete first, due date then creation order;
   `activity` contains the latest 12 updates. `GET /chores?deleted=true` returns only the caller's deleted chores.
+  `rosterUpdate` is `{ version, plans }`. Plans are the caller's active recurring plans
+  missing roommates who joined after the plan was created. Each preview includes
+  `seriesId, title, assignmentMode, expectedVersion, addedMemberIds, memberIds,
+  effectiveFrom, nextTurns`. Fixed/shared plans are offered for manual editing only.
+- `POST /chores/rotation-roster { requestId, version }` → 201 `{ updatedPlans }`.
+  Confirms the reviewed roster preview atomically for the caller's rotating plans.
+  New members are appended after existing upcoming order. Changes begin after today
+  and the last already-created occurrence; current, overdue and completed turns
+  remain unchanged. A changed preview returns 409, with no writes. Request IDs make
+  retries safe, including a repeated confirmation after its response was lost.
 - `POST /chores { title, description?, assignedTo?, assignedMemberIds?, dueDate?, intervalDays?, intervalMonths?, assignmentMode?, rotationMemberIds?, requestId? }` → 201 `{ chore }`.
   Title 1–120 characters, assignee an apartment member or null, due date a valid YYYY-MM-DD or null.
 - `POST /chores/distribution-preview { titles, memberIds }` → `{ assignments, loads, version }`.
@@ -107,6 +125,10 @@ No offline writes are automatically queued; uncertain creates are explicitly ret
   with an offset preserving the original calendar anchor. Updates the definition and
   unfinished nondeleted turns from that date onward; preserves completed history and
   temporary covers. Missing `fromChoreId` uses the series start. Conflicts return 409.
+  For future-only changes, send `fromNextTurn: true, expectedNextDueDate: YYYY-MM-DD`
+  instead of `fromChoreId`. The server checks the reviewed date and starts after
+  today and the last already-created occurrence. The selected first roommate owns
+  that next occurrence; current assignments and completed history remain unchanged.
 - `DELETE /chores/:id { expectedVersion? }` → 204, creator only, soft deletion.
 - `POST /chores/:id/restore { expectedVersion? }` → `{ chore }`, creator only, preserving history.
 - `GET /chores/:id/activity` → `{ activity }`, last 100 events in chronological order.
@@ -212,21 +234,11 @@ entries `{ id, memberId, amountMinor }`. Payment fields add `id, createdAt` to t
 Receipt fields: `id, description, paidBy, createdBy, expenseId, createdAt, items`, where items are
 `{ id, name, amountMinor, memberIds }`. Finalized receipts disappear from drafts and appear as expenses.
 
-## Noticeboard
+## Removed notes feature
 
-Migration `007_noticeboard.sql` adds apartment notes and author-scoped retry IDs.
-`GET /noticeboard` returns `{ notes }` (100, pinned first then newest) for the caller's apartment.
-`POST /noticeboard { requestId, body }` creates a note (1–1000 trimmed characters),
-deduplicating retries. `PATCH /noticeboard/:id { body, expectedVersion }` edits
-and `DELETE /noticeboard/:id { expectedVersion }` deletes, both author-only.
-Foreign-apartment notes return 404; non-author mutations return 403; stale versions
-return 409. Recovering the author's member identity preserves their permissions.
-Notes also expose `pinned` and `replyCount`. `PATCH /noticeboard/:id/pin { pinned,
-expectedVersion }` is author-only. `GET /noticeboard/:id/replies` returns `{ replies }`
-(the latest 200 in chronological order). `POST /noticeboard/:id/replies { requestId,
-body }` creates a 1–1000-character reply, apartment-scoped and deduplicated.
-`DELETE /noticeboard/:id/replies/:replyId` is reply-author-only. Deleting a note
-cascades its replies; another author cannot delete those replies individually.
+The notes board and all `/noticeboard` routes have been removed. These requests
+return 404, including posts, edits, pins and replies. Historical migration tables
+are retained to preserve existing data and migration compatibility.
 
 ## Synchronization and acceptance
 

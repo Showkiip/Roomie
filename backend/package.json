@@ -7,15 +7,17 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "node --watch --env-file=.env src/server.js",
-    "start": "node --env-file=.env src/server.js",
+    "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
     "start:production": "node src/production.js",
-    "migrate": "node --env-file=.env src/migrate.js",
-    "test": "node --env-file=.env --test"
+    "migrate": "node --env-file-if-exists=.env src/migrate.js",
+    "test": "node --env-file-if-exists=.env --import ./scripts/test-database.js --test"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.5.16",
+    "@electric-sql/pglite-socket": "^0.2.19",
+    "cors": "^2.8.5",
     "express": "5.2.1",
-    "pg": "^8.16.3",
-    "cors": "^2.8.5"
+    "pg": "^8.16.3"
   }
 }

@@ -59,18 +59,19 @@ export function AddChores({ members, onClose, onSaved }: Props) {
     </> : null}
     {step === 1 ? <>
       <View><Text style={styles.title}>Choose roommates</Text></View>
+      <Button title="Include all current roommates" secondary disabled={disabled} onPress={() => update({ rotationMemberIds: members.map(m => m.id) })} />
       <View style={{ gap: 9 }}>{members.map(m => {
         const selected = rotationMemberIds.includes(m.id);
         return <Pressable key={m.id} accessibilityRole="checkbox" accessibilityLabel={`Assign to ${m.displayName}`} accessibilityState={{ checked: selected, disabled }} aria-checked={selected} aria-disabled={disabled} disabled={disabled} onPress={() => update({ rotationMemberIds: selected ? rotationMemberIds.filter(id => id !== m.id) : [...rotationMemberIds, m.id] })} style={[styles.card, styles.row, { padding: 14, borderColor: selected ? colors.green : colors.line, backgroundColor: selected ? '#EFF2FF' : 'white' }]}><Avatar name={m.displayName} id={m.id} /><View style={styles.fill}><Text style={styles.label}>{m.displayName}{m.id === session?.member.id ? ' (you)' : ''}</Text><Text style={styles.muted}>{selected ? 'Selected' : 'Tap to select'}</Text></View><Icon name={selected ? 'check' : 'plus'} size={20} /></Pressable>;
       })}</View>
-      <Text style={styles.label}>Who does the next turn?</Text>
+      <Text style={styles.label}>Recurring assignments</Text>
       <View style={styles.chips}>{([['rotate', 'Rotate fairly'], ['fixed', 'Keep same person']] as const).map(([value,label]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{selected:assignmentMode===value}} disabled={disabled} style={[styles.chip,assignmentMode===value && styles.selectedChip]} onPress={()=>update({assignmentMode:value})}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
-      <Text style={styles.notice}>{assignmentMode==='rotate' ? 'Each repeat passes to the next roommate.' : 'The same roommate keeps each repeat.'}</Text>
-      <Button title={customizing?'Hide custom settings':'Customize order & effort'} secondary disabled={disabled} onPress={()=>setCustomizing(!customizing)}/>
-      {customizing ? <>
+      <Text style={styles.notice}>{assignmentMode==='rotate' ? 'Each scheduled repeat passes to the next selected roommate. Finishing or refreshing a chore does not change the rotation.' : 'The same roommate keeps each repeat.'}</Text>
       <Text style={styles.label}>First assignments</Text>
       <View style={styles.chips}>{([[true,'Balance automatically'],[false,'Use my order']] as const).map(([value,label])=><Pressable key={label} accessibilityRole="button" accessibilityState={{selected:balanceAssignments===value}} disabled={disabled} onPress={()=>update({balanceAssignments:value})} style={[styles.chip,balanceAssignments===value && styles.selectedChip]}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
-      <Text style={styles.muted}>{balanceAssignments ? 'Starts with the roommate with the lightest workload.' : 'Starts in the order below.'}</Text>
+      <Text style={styles.muted}>{balanceAssignments ? 'Starts with the roommate with the lightest estimated workload.' : 'Starts in the selected roommate order. Open custom settings to change it.'}</Text>
+      <Button title={customizing?'Hide custom settings':'Customize order & effort'} secondary disabled={disabled} onPress={()=>setCustomizing(!customizing)}/>
+      {customizing ? <>
       <RoommateOrder ids={rotationMemberIds} members={members} disabled={disabled} onChange={rotationMemberIds=>update({rotationMemberIds})}/>
       <Text style={styles.label}>Effort points per turn</Text><Text style={styles.muted}>Higher points mean more effort.</Text>
       {titles.map((name,index)=><View key={name} style={styles.row}><Text style={[styles.label,styles.fill]}>{name}</Text><EffortPicker value={chorePoints[index]} label={name} disabled={disabled} onChange={value=>update({effortPoints:{...effortPoints,[name]:String(value)}})}/></View>)}
@@ -101,15 +102,15 @@ function AssignmentPreview({ plan, members, rotating }: { plan: ChoreDistributio
   </View>;
 }
 
-export function EditChore({ chore, members, onClose, onSaved }: Props & { chore: Chore }) {
+export function EditChore({ chore, members, onClose, onSaved, futurePlan }: Props & { chore: Chore; futurePlan?: { dueDate: string; memberIds: string[]; expectedVersion: number } }) {
   const regularPlan = !!chore.repeat?.active;
   const [title, setTitle] = useState(regularPlan ? chore.repeat!.title : chore.title);
   const [description, setDescription] = useState(regularPlan ? chore.repeat!.description : chore.description);
   const [dueDate, setDueDate] = useState(chore.dueDate ?? '');
   const [mode, setMode] = useState(chore.repeat?.assignmentMode ?? 'fixed');
-  const [assigned, setAssigned] = useState(regularPlan ? orderForChoreTurn(chore) : chore.regularMemberIds);
+  const [assigned, setAssigned] = useState(regularPlan ? futurePlan && chore.repeat?.assignmentMode === 'rotate' ? futurePlan.memberIds : orderForChoreTurn(chore) : chore.regularMemberIds);
   const [points,setPoints] = useState(regularPlan ? chore.repeat!.points : chore.points);
-  const [expectedVersion] = useState(regularPlan ? chore.repeat!.version : chore.version);
+  const [expectedVersion] = useState(futurePlan?.expectedVersion ?? (regularPlan ? chore.repeat!.version : chore.version));
   const action = useFormAction(async () => { await onSaved(); onClose(); });
   return <Sheet title={regularPlan ? 'Edit regular plan' : 'Edit this chore'} busy={action.busy} onClose={onClose}>
     <Field label="Chore name" value={title} onChangeText={setTitle} maxLength={120} editable={!action.busy} />
@@ -117,11 +118,11 @@ export function EditChore({ chore, members, onClose, onSaved }: Props & { chore:
     {regularPlan ? <><Text style={styles.label}>Assignment rule</Text><View style={styles.chips}>{([['rotate','Rotate fairly'],['fixed','Keep same person'],['together','Work together']] as const).map(([value,label])=><Pressable key={value} accessibilityRole="button" accessibilityState={{selected:mode===value}} disabled={action.busy} onPress={()=>{setMode(value);if(value==='fixed')setAssigned(ids=>ids.slice(0,1));}} style={[styles.chip,mode===value && styles.selectedChip]}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View></> : null}
     <Text style={styles.label}>Participating roommates</Text><MemberPicker members={members} selected={assigned} multiple={!regularPlan || mode!=='fixed'} disabled={action.busy} onSelect={id => { if (id) setAssigned(current => regularPlan && mode==='fixed' ? [id] : current.includes(id) ? current.filter(x => x !== id) : [...current, id]); }} />
     {regularPlan && mode!=='fixed' ? <Button title="Include all roommates" secondary disabled={action.busy} onPress={()=>setAssigned(members.map(m=>m.id))}/> : null}
-    {regularPlan && mode==='rotate' ? <><RoommateOrder ids={assigned} members={members} disabled={action.busy} onChange={setAssigned}/><Text style={styles.notice}>The first roommate above owns the turn due {dueLabel(chore.dueDate)}. Later turns follow this order, wrapping back to the start.</Text></> : null}
+    {regularPlan && mode==='rotate' ? <><RoommateOrder ids={assigned} members={members} disabled={action.busy} onChange={setAssigned}/><Text style={styles.notice}>The first roommate above owns the turn due {dueLabel(futurePlan?.dueDate ?? chore.dueDate)}. Later turns follow this order, wrapping back to the start.</Text></> : null}
     <View style={styles.row}><Text style={[styles.label,styles.fill]}>Effort points</Text><EffortPicker value={points} label={title} disabled={action.busy || (!regularPlan && chore.completed)} onChange={setPoints}/></View>
-    {regularPlan ? <Text style={styles.notice}>Updates unfinished turns from {dueLabel(chore.dueDate)} onward and future turns. Completed history and temporary cover stay. The due schedule stays the same.</Text> : chore.repeat ? <Text style={styles.notice}>This plan has stopped. These changes apply only to this turn.</Text> : <DateField label="Due date" value={dueDate} onChange={setDueDate} disabled={action.busy} />}
+    {regularPlan ? <Text style={styles.notice}>{futurePlan ? `Current chores stay assigned. Changes begin ${dueLabel(futurePlan.dueDate)}.` : `Updates unfinished turns from ${dueLabel(chore.dueDate)} onward and future turns.`} Completed history and temporary cover stay. The due schedule stays the same.</Text> : chore.repeat ? <Text style={styles.notice}>This plan has stopped. These changes apply only to this turn.</Text> : <DateField label="Due date" value={dueDate} onChange={setDueDate} disabled={action.busy} />}
     {action.error ? <Text style={styles.error} accessibilityRole="alert">{action.error}</Text> : null}
-    <Button title="Save changes" loading={action.busy} disabled={!title.trim() || !assigned.length} onPress={() => { void action.submit(regularPlan ? `/chore-series/${chore.repeat!.id}/plan` : `/chores/${chore.id}/details`, { title, description, dueDate: dueDate || null, assignedMemberIds: assigned, assignmentMode:mode, points, expectedVersion, ...(regularPlan?{fromChoreId:chore.id}:{}) }, 'PATCH'); }} />
+    <Button title={futurePlan ? 'Save future assignments' : 'Save changes'} loading={action.busy} disabled={!title.trim() || !assigned.length} onPress={() => { void action.submit(regularPlan ? `/chore-series/${chore.repeat!.id}/plan` : `/chores/${chore.id}/details`, { title, description, dueDate: dueDate || null, assignedMemberIds: assigned, assignmentMode:mode, points, expectedVersion, ...(regularPlan ? futurePlan ? { fromNextTurn: true, expectedNextDueDate: futurePlan.dueDate } : { fromChoreId: chore.id } : {}) }, 'PATCH'); }} />
   </Sheet>;
 }
 

@@ -3,7 +3,6 @@ import express from 'express';
 import cors from 'cors';
 import { registerHousehold } from './household.js';
 import { registerIdentity } from './identity.js';
-import { registerNoticeboard } from './noticeboard.js';
 import { registerShopping } from './shopping.js';
 import { registerEvents } from './events.js';
 import { registerPersonalExpenses } from './personal-expenses.js';
@@ -196,7 +195,6 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
 
   registerHousehold(app, pool, { authenticate, HttpError, textField, transaction, rateLimiter, receiptReader, chorePlanner, today });
   registerIdentity(app, pool, { authenticate, HttpError, transaction, rateLimiter, issueSession });
-  registerNoticeboard(app, pool, { authenticate, HttpError, textField, transaction });
   registerEvents(app,pool,{authenticate,HttpError,textField,transaction,today});
   registerPersonalExpenses(app,pool,{authenticate,HttpError,textField,transaction});
   registerPhotos(app,pool,{authenticate,HttpError,transaction});

@@ -122,19 +122,6 @@ describe('fair rotation and household tools',{concurrency:false},()=>{
     const defaultList=(await request('/shopping')).body.lists.find(l=>l.isDefault);
     assert.equal((await request(`/shopping-lists/${defaultList.id}`,{method:'DELETE',body:{expectedVersion:defaultList.version}})).status,400);
   });
-  it('pins author-owned notices and shares apartment-scoped conversations with safe reply retries',async()=>{
-    const note=(await post('/noticeboard',{body:'Bin day Friday'})).body.note;
-    assert.equal((await patch(`/noticeboard/${note.id}/pin`,{pinned:true,expectedVersion:note.version},sam.token)).status,403);
-    assert.equal((await patch(`/noticeboard/${note.id}/pin`,{pinned:true,expectedVersion:note.version})).status,200);
-    const body={requestId:randomUUID(),body:'Thanks for checking.'};
-    const replies=await Promise.all([post(`/noticeboard/${note.id}/replies`,body,sam.token),post(`/noticeboard/${note.id}/replies`,body,sam.token)]);assert.ok(replies.every(r=>r.status===201));
-    assert.equal((await request(`/noticeboard/${note.id}/replies`)).body.replies.length,1);
-    const reply=replies[0].body.reply;
-    assert.equal((await request(`/noticeboard/${note.id}/replies`,{token:other.token})).status,404);
-    assert.equal((await request(`/noticeboard/${note.id}/replies/${reply.id}`,{method:'DELETE'})).status,403);
-    assert.equal((await request(`/noticeboard/${note.id}/replies/${reply.id}`,{method:'DELETE',token:sam.token})).status,204);
-    assert.equal((await request('/noticeboard')).body.notes[0].pinned,true);
-  });
   it('creates a household plan once, shares explicit RSVP states and enforces creator edits',async()=>{
     const requestId=randomUUID();const responses=await Promise.all([createEvent({requestId}),createEvent({requestId})]);assert.ok(responses.every(r=>r.status===201));assert.equal(responses[0].body.event.id,responses[1].body.event.id);
     const event=responses[0].body.event;

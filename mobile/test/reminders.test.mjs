@@ -9,7 +9,7 @@ test('plans local calendar reminders and respects each preference',()=>{
  const plans=planReminders(feed,{chores:true,receipts:true,hour:18},now);
  assert.equal(plans.length,5);const chore=plans.find(p=>p.kind==='chore');
  assert.equal(new Date(chore.at).getDate(),19);assert.equal(new Date(chore.at).getHours(),18);
- assert.equal(chore.route,'/(tabs)/chores');assert.equal(plans.find(p=>p.kind==='receipt').route,'/(tabs)/money');
+ assert.equal(chore.route,'/(tabs)/chores');assert.equal(plans.find(p=>p.kind==='receipt').route,'/(tabs)/receipts');
 });
 test('follows up unfinished past chores without exceeding device scheduling limits',()=>{
  const late=planReminders(feed,{chores:true,receipts:false,hour:18},new Date('2026-10-21T12:00:00'));

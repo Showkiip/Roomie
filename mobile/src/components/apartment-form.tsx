@@ -1,6 +1,6 @@
 import { Redirect, router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View, type TextInputInstance } from 'react-native';
 import { useSession } from '../context/session';
 import { apiRequest, SessionResponse } from '../lib/api';
 import { Button, Field, Header, LoadingScreen, Screen, styles } from './ui';
@@ -21,7 +21,7 @@ export function ApartmentForm({ mode, initialInviteCode = '', invalidInvitation 
   const [error, setError] = useState('');
   const [attempted, setAttempted] = useState(false);
   const submittingRef = useRef(false);
-  const detailInput = useRef<TextInput>(null);
+  const detailInput = useRef<TextInputInstance>(null);
 
   async function submit() {
     if (submittingRef.current) return;

@@ -49,9 +49,10 @@ run `npx expo login --browser`, then restart the preview.
 - Explicitly starts Expo Go through a public tunnel, with a fresh bundle cache.
 - Uses port 8083 to allow a separate local development session. If that port is
   busy, follow Expo's prompt or set `ROOMIE_PREVIEW_PORT` to an available port.
-- Includes the Expo-compatible `@expo/ngrok` development dependency for tunnels.
+- Explicitly uses `expo start --tunnel ngrok` with the `@expo/ngrok` dependency,
+  including on SDK 58, so the Safari launch link can hand off to Expo Go.
 
-Use a current Expo Go release compatible with Expo SDK 57; this project targets
+Use Expo Go 58.x with this project's Expo SDK 58; this project targets
 iOS 16.4+. An actual iPhone session is still needed to verify device behavior.
 AI receipt scanning on the hosted backend still needs its provider API key;
 manual receipt entry is available.
@@ -66,6 +67,23 @@ the account shown in Expo Go, make them match, then restart the preview. If it
 reports incompatible SDK versions, update Expo Go in the App Store. Tunnel
 services can have outages; restarting creates a fresh tunnel.
 
+If Expo Go closes while opening Roomie, first compare its installed version
+(iPhone Settings > General > iPhone Storage > Expo Go) with the major version
+of `expo` in `mobile/package.json`. They must match. SDK 57 previews do not run
+in Expo Go 58. After pulling the SDK 58 upgrade, run `npm ci` in `mobile` and
+restart the preview so the phone receives the new bundle. Existing Android
+native builds also need to be regenerated and rebuilt after an SDK upgrade.
+
 References: [Expo setup](https://docs.expo.dev/get-started/start-developing/),
 [Expo Go sign-in](https://docs.expo.dev/troubleshooting/expo-go-sign-in-required/),
 [Expo tunneling](https://docs.expo.dev/more/expo-cli/#tunneling).
+
+## Home preview checked on 30 October 2026
+
+The updated Home screen was served by the SDK 58 Expo Go preview for
+`showkatali/roomie`, using the live hosted API. The public iOS manifest, compiled
+iOS bundle (including the new Home UI), and Safari-to-Expo-Go redirect were
+verified. This is a running development preview, not an EAS Update publication
+or a signed iOS installation. Keep the Mac and preview process running; restart
+`npm run preview:phone` if the preview expires. Physical iPhone rendering still
+needs to be checked on the device.

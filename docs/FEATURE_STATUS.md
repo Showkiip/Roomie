@@ -1,9 +1,11 @@
 # Roomie feature tour and status
 
-Updated 19 October 2026. Use [SETUP.md](../SETUP.md) to run the database, backend
+Updated 12 November 2026. Use [SETUP.md](../SETUP.md) to run the database, backend
 and app. Apply `npm run migrate` in backend after pulling changes. Existing data
 is preserved. The integrated receipt gallery uses `expo-image-picker`; rebuild existing
 Android development apps after pulling (see [Receipts](RECEIPTS.md)).
+
+The main app focuses on recurring chores, shared shopping and AI receipts. The notes board and its API are removed. Calendar, reports, personal expenses and funds remain in the codebase for existing data compatibility but have no entry points in the focused app.
 
 ## Requirement sources
 
@@ -23,12 +25,11 @@ features. Exact acceptance against the original slides still requires their text
 | Effort points and completion history | Custom chore settings / contribution scorecard | Implemented, 1–10 points and 30-day completion credit |
 | Optional comments, completion notes, reminders | Chore details / Home bell | Implemented; native notifications are local and opt-in |
 | Creator edit/delete/restore and identity recovery | Chore details / Recently deleted / Apartment | Implemented and checked on the server |
-| Shared shopping | Shopping | Multiple tagged lists, quantities, notes, photos, editing, sorting and suggestions |
+| Shared shopping | Shopping | High/normal/low item priorities, urgent items first, one-tap Bought confirmation with buyer/time, Buy again, shared lists, quantities, optional details/photos, filters and suggestions |
 | Equal/custom expenses, balances and settlements | Apartment > Open shared expenses | Implemented; records payments made outside Roomie |
 | Flexible contributions | Shared expenses > Shared funds | Implemented; contributions stay separate from expense debts |
 | Events | Apartment > Household calendar & plans | Implemented with dates, optional time/place, creator editing/deletion and RSVP |
-| Announcements and household communication | Board | Pinned notes, reply threads and author controls |
-| AI purchases and automatic division | Home > Bought things for home? | Camera/gallery preview, Gemini or OpenAI reading, equal or item-wise claims; manual entry also works |
+| AI purchases and automatic division | Receipts > Add smart receipt | Camera/gallery preview, Gemini or OpenAI reading, equal or item-wise claims; manual entry also works |
 | AI chore suggestions | Home / Chores > AI plan | Structured editable drafts; explicit confirmation; requires a backend key |
 | Monthly financial archive and export | Apartment > Spending reports & CSV | Household total, your exact share, corrections, expenses/payments/fund CSV |
 | Personal spending | Apartment > My private expenses | Owner-only dated records, monthly total, edit/delete, photos and CSV |
@@ -75,7 +76,7 @@ entries use their chosen expense date. Reports do not transfer money.
 - Server push/background sync and event alerts; current chore/receipt alerts are local.
 - Date-range absences and roommate acceptance of cover requests.
 - Native reference-photo gallery input and CSV file attachments; receipt gallery input is implemented.
-- Budget limits/categories, recurring bills, currency conversion, board reactions.
+- Budget limits/categories, recurring bills, currency conversion.
 - Live AI quality evaluation after configuring the server API key.
 - Physical-phone camera/notification acceptance, final standalone APK and course deliverables.
 

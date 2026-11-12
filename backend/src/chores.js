@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { addDays, recurrenceDates, assignedMembers, periodIndex } from './recurrence.js';
 import { planChores } from './chore-planner.js';
 import { distributeChores } from './chore-distribution.js';
+import { choreRosterPreview, nextRosterDate, rosterOffset } from './chore-roster.js';
 
 export function registerChores(app, pool, { authenticate, fail, uuid, date, participants, member, financial, textField, transaction, today, rateLimiter, chorePlanner = planChores }) {
   function nextTurn(row) {
@@ -41,6 +42,22 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
   }
   const resultChore = async (client, id) => ({ chore: choreFrom((await client.query(`${choreSelect} WHERE c.id=$1`,[id])).rows[0]) });
   const pointsValue=value=>{if(!Number.isInteger(value) || value<1 || value>10)fail(400,'Choose effort points from 1 to 10.');return value;};
+  async function rosterPreview(client, req) {
+    const { rows: series } = await client.query(`SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date,to_char(generated_through,'YYYY-MM-DD') AS generated_through
+      FROM chore_series WHERE apartment_id=$1 AND created_by=$2 AND active ORDER BY id`, [req.session.apartment.id, req.session.member.id]);
+    const { rows: members } = await client.query('SELECT id,created_at FROM members WHERE apartment_id=$1 ORDER BY created_at,id', [req.session.apartment.id]);
+    return { series, preview: choreRosterPreview(series, members, today()) };
+  }
+  async function updateFutureTurns(client, req, series, effectiveFrom) {
+    const { rows: turns } = await client.query("SELECT *,to_char(due_date,'YYYY-MM-DD') AS due_date FROM chores WHERE series_id=$1 AND due_date >= $2 AND NOT completed AND deleted_at IS NULL ORDER BY chores.due_date FOR UPDATE", [series.id, effectiveFrom]);
+    for (const turn of turns) {
+      const regular = assignedMembers(series, turn.due_date);
+      const covered = JSON.stringify([...turn.assigned_member_ids].sort()) !== JSON.stringify([...turn.regular_member_ids].sort());
+      const actual = covered ? turn.assigned_member_ids : regular;
+      await client.query('UPDATE chores SET title=$1,description=$2,regular_member_ids=$3,assigned_member_ids=$4,assigned_to=$5,points=$6,version=version+1 WHERE id=$7', [series.title, series.description, regular, actual, actual[0] ?? null, series.points, turn.id]);
+      await activity(client, req, turn.id, 'updated', 'Regular chore plan updated. Any temporary cover stays for this turn.');
+    }
+  }
   function distributionOptions(body,titles){
     const assignmentMode=body.assignmentMode??'fixed';
     if(!['fixed','rotate'].includes(assignmentMode) || (body.balanceAssignments!==undefined && typeof body.balanceAssignments!=='boolean'))fail(400,'Choose automatic or custom fixed/rotating assignments.');
@@ -65,7 +82,7 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
       const deleted = req.query.deleted === 'true';
       const { rows } = await client.query(`${choreSelect} WHERE c.apartment_id=$1 AND ${deleted ? 'c.deleted_at IS NOT NULL AND c.created_by=$2' : 'c.deleted_at IS NULL'} ORDER BY c.completed,c.due_date NULLS LAST,c.created_at DESC`, deleted ? [req.session.apartment.id,req.session.member.id] : [req.session.apartment.id]);
       const { rows: recentActivity } = await client.query(`${activitySelect} WHERE c.apartment_id=$1 AND c.deleted_at IS NULL ORDER BY a.created_at DESC,a.id DESC LIMIT 12`,[req.session.apartment.id]);
-      return { chores: rows.map(choreFrom), activity: recentActivity };
+      return { chores: rows.map(choreFrom), activity: recentActivity, ...(!deleted ? { rosterUpdate: (await rosterPreview(client, req)).preview } : {}) };
     });
     res.json(result);
   });
@@ -143,6 +160,22 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
     const titles=batchTitles(req.body);
     return financial(req,res,client=>createChores(client,req,titles,true));
   });
+  app.post('/chores/rotation-roster', authenticate, async (req, res) => financial(req, res, async client => {
+    const { series, preview } = await rosterPreview(client, req);
+    if (req.body.version !== preview.version) fail(409, 'The roommates or chore plans changed. Refresh chores and review the future rotation again.');
+    const plans = preview.plans.filter(plan => plan.assignmentMode === 'rotate');
+    if (!plans.length) fail(409, 'No rotating plans need new roommates. You can assign chores manually.');
+    for (const plan of plans) {
+      const original = series.find(item => item.id === plan.seriesId);
+      const offset = rosterOffset(original, plan.effectiveFrom, plan.memberIds.length);
+      const updated = { ...original, rotation_member_ids: plan.memberIds, rotation_offset: offset };
+      await client.query('UPDATE chore_series SET rotation_member_ids=$1,rotation_offset=$2,version=version+1 WHERE id=$3', [plan.memberIds, offset, plan.seriesId]);
+      await updateFutureTurns(client, req, updated, plan.effectiveFrom);
+      const { rows: [turn] } = await client.query('SELECT id FROM chores WHERE series_id=$1 AND deleted_at IS NULL ORDER BY due_date DESC LIMIT 1', [plan.seriesId]);
+      if (turn) await activity(client, req, turn.id, 'updated', `New roommates added to the rotation from ${plan.effectiveFrom}. Current assignments stay the same.`);
+    }
+    return { updatedPlans: plans.length };
+  }));
   const plannerEnabled=()=>chorePlanner!==planChores || !!process.env.OPENAI_API_KEY;
   app.get('/chores/ai/capabilities',authenticate,(_req,res)=>res.json({enabled:plannerEnabled()}));
   app.post('/chores/ai/plan',authenticate,rateLimiter(5,10*60*1000),async(req,res)=>{
@@ -296,7 +329,7 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
   app.patch('/chore-series/:id/plan',authenticate,async(req,res)=>{
     res.json(await transaction(pool,async client=>{
       await client.query('SELECT id FROM apartments WHERE id=$1 FOR UPDATE',[req.session.apartment.id]);
-      const {rows:[series]}=await client.query("SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date FROM chore_series WHERE id=$1 AND apartment_id=$2 FOR UPDATE",[uuid(req.params.id),req.session.apartment.id]);
+      const {rows:[series]}=await client.query("SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date,to_char(generated_through,'YYYY-MM-DD') AS generated_through FROM chore_series WHERE id=$1 AND apartment_id=$2 FOR UPDATE",[uuid(req.params.id),req.session.apartment.id]);
       if(!series)fail(404,'This chore plan is no longer available.');
       creator(req,series);
       if(!series.active)fail(409,'This chore plan has stopped. Add a new plan to restart.');
@@ -309,7 +342,11 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
       if(mode==='fixed' && selected.length!==1)fail(400,'Choose one regular roommate for a fixed chore.');
       const points=pointsValue(req.body.points??series.points);
       let effectiveFrom=series.start_date;
-      if(req.body.fromChoreId!==undefined){
+      if(req.body.fromNextTurn !== undefined && typeof req.body.fromNextTurn !== 'boolean') fail(400, 'Choose when the plan changes begin.');
+      if(req.body.fromNextTurn){
+        effectiveFrom=nextRosterDate(series,today());
+        if(req.body.expectedNextDueDate!==effectiveFrom)fail(409,'The next turn changed. Refresh chores and review the plan again.');
+      } else if(req.body.fromChoreId!==undefined){
         const {rows:[turn]}=await client.query("SELECT *,to_char(due_date,'YYYY-MM-DD') AS due_date FROM chores WHERE id=$1 AND series_id=$2 AND deleted_at IS NULL",[uuid(req.body.fromChoreId),series.id]);
         if(!turn)fail(404,'This turn is no longer available.');
         effectiveFrom=turn.due_date;
@@ -320,14 +357,7 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
       const offset=((-(index%selected.length))+selected.length)%selected.length;
       const updated={...series,title,description,rotation_member_ids:selected,assignment_mode:mode,rotation_offset:offset,points};
       await client.query('UPDATE chore_series SET title=$1,description=$2,rotation_member_ids=$3,assignment_mode=$4,rotation_offset=$5,points=$6,version=version+1 WHERE id=$7',[title,description,selected,mode,offset,points,series.id]);
-      const {rows:turns}=await client.query("SELECT *,to_char(due_date,'YYYY-MM-DD') AS due_date FROM chores WHERE series_id=$1 AND due_date >= $2 AND NOT completed AND deleted_at IS NULL ORDER BY chores.due_date FOR UPDATE",[series.id,effectiveFrom]);
-      for(const turn of turns){
-        const regular=assignedMembers(updated,turn.due_date);
-        const covered=JSON.stringify([...turn.assigned_member_ids].sort())!==JSON.stringify([...turn.regular_member_ids].sort());
-        const actual=covered?turn.assigned_member_ids:regular;
-        await client.query('UPDATE chores SET title=$1,description=$2,regular_member_ids=$3,assigned_member_ids=$4,assigned_to=$5,points=$6,version=version+1 WHERE id=$7',[title,description,regular,actual,actual[0]??null,points,turn.id]);
-        await activity(client,req,turn.id,'updated','Regular chore plan updated. Any temporary cover stays for this turn.');
-      }
+      await updateFutureTurns(client,req,updated,effectiveFrom);
       return {saved:true};
     }));
   });

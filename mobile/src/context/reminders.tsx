@@ -55,7 +55,7 @@ export function ReminderProvider({children}:{children:React.ReactNode}){
     const interval=setInterval(()=>{void sync();},60000);
     const unsubscribe=subscribeHousehold(()=>{void sync();});
     const appState=AppState.addEventListener('change',state=>{if(state==='active')void sync();});
-    const navigation=notificationNavigation((route,owner)=>{if(alive && owner===memberId)router.navigate(route as '/(tabs)/chores'|'/(tabs)/money');});
+    const navigation=notificationNavigation((route,owner)=>{if(alive && owner===memberId)router.navigate(route as '/(tabs)/chores'|'/(tabs)/receipts');});
     return()=>{alive=false;clearInterval(interval);clearTimeout(retryTimer);unsubscribe();appState.remove();navigation();void cancelRoomieNotifications().catch(()=>undefined);};
   },[memberId,ready,preferences,request]);
   const update=useCallback(async(change:Partial<ReminderPreferences>)=>{

@@ -22,10 +22,10 @@ export default function Welcome() {
       <View style={{ gap: 14, marginTop: 12 }}>
         <Text style={styles.eyebrow}>ROOMIE</Text>
         <Text style={{ color: colors.ink, fontSize: 44, lineHeight: 49, fontWeight: '800', letterSpacing: -1.8 }}>Your home.{'\n'}Your team.</Text>
-        <Text style={styles.subtitle}>Chores, shopping and expenses. Together.</Text>
+        <Text style={styles.subtitle}>Chores on repeat. Shopping together. Receipts split with AI.</Text>
       </View>
       <HomeIllustration />
-      <View style={[styles.row, { justifyContent: 'space-between', paddingHorizontal: 7 }]}>{([['chores', 'Chores'], ['people', 'Roommates'], ['bell', 'Reminders']] as const).map(([icon, label]) => <View key={icon} style={{ alignItems: 'center', gap: 8 }}><Icon name={icon} size={22} /><Text style={[styles.label, { fontSize: 12 }]}>{label}</Text></View>)}</View>
+      <View style={[styles.row, { justifyContent: 'space-between', paddingHorizontal: 7 }]}>{([['chores', 'Recurring chores'], ['shopping', 'Shopping'], ['receipt', 'AI receipts']] as const).map(([icon, label]) => <View key={icon} style={{ alignItems: 'center', gap: 8 }}><Icon name={icon} size={22} /><Text style={[styles.label, { fontSize: 12 }]}>{label}</Text></View>)}</View>
       <View style={{ gap: 10 }}><Button title="Create apartment" onPress={() => router.push('/create')} /><Button title="Join apartment" secondary onPress={() => router.push('/join')} /></View>
       <Button title="Recover profile" secondary onPress={() => router.push('/recover')} />
 

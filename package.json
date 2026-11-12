@@ -1,0 +1,13 @@
+{
+  "name": "roomie",
+  "private": true,
+  "description": "Roomie shared-apartment app: run `npm run setup` once, then `npm start`.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "setup": "npm --prefix backend ci && npm --prefix mobile ci",
+    "start": "node scripts/dev.mjs",
+    "test": "npm --prefix backend test && npm --prefix mobile test"
+  }
+}

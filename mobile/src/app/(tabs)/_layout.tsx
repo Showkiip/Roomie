@@ -8,7 +8,7 @@ export default function TabLayout() {
   const { session, loading, restoreError } = useSession();
   if (loading) return <LoadingScreen />;
   if (!session || restoreError) return <Redirect href="/" />;
-  return <Tabs backBehavior="history" initialRouteName="dashboard" screenOptions={{
+  return <Tabs backBehavior="history" screenOptions={{
     headerShown: false,
     tabBarActiveTintColor: '#405AE6',
     tabBarInactiveTintColor: '#8590A5',
@@ -20,7 +20,7 @@ export default function TabLayout() {
       ['dashboard', 'Home', 'home'],
       ['chores', 'Chores', 'chores'],
       ['shopping', 'Shopping', 'shopping'],
-      ['board', 'Board', 'board'],
+      ['receipts', 'Receipts', 'receipt'],
       ['apartment', 'Apartment', 'apartment'],
     ] as const).map(([name, title, icon]) => <Tabs.Screen key={name} name={name} options={{
       title,
