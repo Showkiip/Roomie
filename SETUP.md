@@ -119,3 +119,11 @@ To reset your local data, stop Roomie and delete `backend/.data/`.
 npm test                     # backend + mobile tests (no database setup needed)
 cd mobile && npm run lint && npx tsc --noEmit
 ```
+
+## Demo data (5 roommates)
+
+With Roomie running, open a second terminal in the Roomie folder and run `npm run seed`
+(add `-- http://localhost:3001` if your API uses another port). It creates "Demo Flat" with
+Ali, Sara, Ahmed, Maria and John, five weekly rotating chores, shopping items and a split
+receipt, then prints a recovery key per roommate. On the welcome screen choose
+**Recover my existing profile** and paste a key to use the app as that person.

@@ -11,7 +11,8 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "start:production": "node src/production.js",
     "migrate": "node --env-file-if-exists=.env src/migrate.js",
-    "test": "node --env-file-if-exists=.env --import ./scripts/test-database.js --test"
+    "test": "node --env-file-if-exists=.env --import ./scripts/test-database.js --test",
+    "seed": "node --env-file-if-exists=.env scripts/seed-demo.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.16",
