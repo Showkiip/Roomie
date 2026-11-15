@@ -4,6 +4,7 @@ import { useSession } from '../context/session';
 import { useDraft } from '../hooks/use-draft';
 import { useFormAction, useResource } from '../hooks/use-resource';
 import type { Member } from '../lib/api';
+import { memberLabel } from '../lib/member-label';
 import { formatMoney, parseAmount } from '../lib/household';
 import { equalReceiptShares, receiptSplitPayload } from '../lib/receipt-split';
 import { ActionCard, Avatar, Button, colors, Field, IconButton, MemberPicker, Sheet, styles } from './ui';
@@ -42,7 +43,7 @@ export function ReceiptSplitForm({ members, onClose, onSaved }: { members: Membe
   const hasItems = items.some(item => item.name || item.price);
   const scanningEnabled = capabilities.data?.scanningEnabled === true;
   const fmt = (value: number) => formatMoney(value, session!.apartment.currency);
-  const name = (id: string) => members.find(m => m.id === id)?.displayName ?? 'Roommate';
+  const name = (id: string) => memberLabel(members, id, session?.member.id);
   const changeItem = (index: number, patch: Partial<typeof items[number]>) => update({ items: items.map((item, i) => i === index ? { ...item, ...patch } : item) });
 
   async function save(values = draft.value, automatic = false) {
@@ -85,7 +86,7 @@ export function ReceiptSplitForm({ members, onClose, onSaved }: { members: Membe
   function shareRows(rows: SavedSplit['shares']) {
     return rows.map(share => <View key={share.memberId} style={styles.row}>
       <Avatar name={name(share.memberId)} id={share.memberId} size={28} />
-      <Text style={[styles.label, styles.fill]}>{name(share.memberId)}{share.memberId === session!.member.id ? ' (you)' : ''}</Text>
+      <Text style={[styles.label, styles.fill]}>{name(share.memberId)}</Text>
       <Text style={styles.label}>{fmt(share.amountMinor)}</Text>
     </View>);
   }
@@ -128,7 +129,7 @@ export function ReceiptSplitForm({ members, onClose, onSaved }: { members: Membe
           <ActionCard title="Scan receipt with camera" detail="AI reads a photo of your receipt" icon="camera" tint={colors.lilac} disabled={locked || !readyToScan || !scanningEnabled} onPress={() => { action.setError(''); setReview(''); setScanning('camera'); }} />
           {!manual && !hasItems ? <ActionCard title="Enter receipt manually" icon="edit" tint={colors.peach} disabled={locked} onPress={() => setManual(true)} /> : null}
         </View>
-        {capabilities.loading && !capabilities.data ? <Text style={styles.muted}>Checking AI scanning…</Text> : !scanningEnabled ? <Text style={styles.notice}>AI reading is unavailable right now. Enter items manually to split this receipt.</Text> : <Text style={styles.muted}>AI reads the receipt and saves an equal split when the items match the printed total. Otherwise, review and correct the items before saving.</Text>}
+        {capabilities.loading && !capabilities.data ? <Text style={styles.muted}>Checking AI scanning…</Text> : !scanningEnabled ? <Text style={styles.notice}>AI unavailable. Enter items manually.</Text> : <Text style={styles.muted}>Matching totals split automatically. Check mismatches before saving.</Text>}
         {capabilities.error ? <Text style={styles.error}>{capabilities.error}</Text> : null}
         {manual || hasItems ? <>
           <Text style={styles.section}>Items</Text>

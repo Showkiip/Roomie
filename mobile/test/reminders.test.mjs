@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {eligibleReminders,planReminders} from '../src/lib/reminder-plan.ts';
+import {eligibleReminders,planReminders,reminderDestination,validReminderDate} from '../src/lib/reminder-plan.ts';
 import {parseRecoveryKey} from '../src/lib/recovery.ts';
 const feed={chores:[{key:'weekly:2026-10-20',title:'Kitchen',dueDate:'2026-10-20'}],receipts:[{id:'receipt1',description:'Groceries',createdAt:'2026-10-18T10:00:00Z'}]};
 test('plans local calendar reminders and respects each preference',()=>{
  const now=new Date('2026-10-18T12:00:00');
  assert.deepEqual(planReminders(feed,{chores:false,receipts:false,hour:18},now),[]);
  const plans=planReminders(feed,{chores:true,receipts:true,hour:18},now);
- assert.equal(plans.length,5);const chore=plans.find(p=>p.kind==='chore');
+ assert.equal(plans.length,6);const chore=plans.find(p=>p.kind==='chore');
  assert.equal(new Date(chore.at).getDate(),19);assert.equal(new Date(chore.at).getHours(),18);
- assert.equal(chore.route,'/(tabs)/chores');assert.equal(plans.find(p=>p.kind==='receipt').route,'/(tabs)/receipts');
+ assert.equal(chore.route,'/calendar');assert.equal(chore.date,'2026-10-20');assert.equal(plans.find(p=>p.kind==='receipt').route,'/(tabs)/receipts');
 });
 test('follows up unfinished past chores without exceeding device scheduling limits',()=>{
  const late=planReminders(feed,{chores:true,receipts:false,hour:18},new Date('2026-10-21T12:00:00'));
@@ -43,4 +43,44 @@ test('follow-ups cross calendar boundaries and disappear with completed chores',
  const plans=planReminders({chores:[{key:'c',title:'Kitchen',dueDate:'2026-12-30'}],receipts:[]},{chores:true,receipts:false,hour:18},now);
  assert.equal(new Date(plans[0].at).getFullYear(),2027);assert.equal(new Date(plans[0].at).getMonth(),0);assert.equal(new Date(plans[0].at).getDate(),1);
  assert.deepEqual(planReminders({chores:[],receipts:[]},{chores:true,receipts:false,hour:18},now),[]);
+});
+
+test('schedules both the day before and the due day at the chosen time',()=>{
+ const now=new Date('2026-10-18T12:00:00');
+ for(const hour of [8,18]){
+  const plans=planReminders(feed,{chores:true,receipts:false,hour},now);
+  const before=plans.find(plan=>plan.key==='chore:weekly:2026-10-20');
+  const due=plans.find(plan=>plan.key==='due:weekly:2026-10-20');
+  assert.equal(new Date(before.at).getDate(),19);assert.equal(new Date(due.at).getDate(),20);
+  assert.equal(new Date(before.at).getHours(),hour);assert.equal(new Date(due.at).getHours(),hour);
+  assert.deepEqual(reminderDestination(due.route,due.date),{pathname:'/calendar',params:{date:'2026-10-20'}});
+  assert.equal(new Set(plans.map(plan=>plan.key)).size,plans.length);
+ }
+});
+test('does not replay past pre-turn alerts, and disabling or completing clears the plan',()=>{
+ const preferences={chores:true,receipts:false,hour:18};
+ const plans=planReminders(feed,preferences,new Date('2026-10-19T19:00:00'));
+ assert.ok(!plans.some(plan=>plan.key==='chore:weekly:2026-10-20'));
+ assert.ok(plans.some(plan=>plan.key==='due:weekly:2026-10-20'));
+ assert.deepEqual(planReminders(feed,{...preferences,chores:false}),[]);
+ assert.deepEqual(planReminders({chores:[],receipts:[]},preferences),[]);
+ const late=planReminders(feed,preferences,new Date('2026-10-21T12:00:00'));
+ assert.ok(late.every(plan=>plan.title==='Overdue chore' && plan.date==='2026-10-20' && plan.route==='/calendar'));
+});
+test('notification destinations allow only Roomie screens and valid calendar dates',()=>{
+ assert.deepEqual(reminderDestination('/calendar','2028-02-29'),{pathname:'/calendar',params:{date:'2028-02-29'}});
+ for(const date of ['2026-02-30','0000-01-01','next week',['2026-10-20'],null]){
+  assert.equal(validReminderDate(date),undefined);
+  assert.deepEqual(reminderDestination('/calendar',date),{pathname:'/calendar'});
+ }
+ assert.equal(reminderDestination('/(tabs)/money'),'/(tabs)/receipts');
+ assert.equal(reminderDestination('/(tabs)/chores'),'/(tabs)/chores');
+ for(const route of ['https://example.com','/create','/calendar?date=bad',null])assert.equal(reminderDestination(route),null);
+});
+test('reminder clock times survive a daylight-saving boundary and recurring turns keep their dates',()=>{
+ const chores={chores:[{key:'daily:2026-10-25',title:'Kitchen',dueDate:'2026-10-25'},{key:'daily:2026-10-26',title:'Kitchen',dueDate:'2026-10-26'}],receipts:[]};
+ const plans=planReminders(chores,{chores:true,receipts:false,hour:8},new Date('2026-10-23T12:00:00'));
+ const due=plans.filter(plan=>plan.key.startsWith('due:'));
+ assert.equal(due.length,2);assert.deepEqual(due.map(plan=>plan.date),['2026-10-25','2026-10-26']);
+ assert.ok(due.every(plan=>new Date(plan.at).getHours()===8));
 });

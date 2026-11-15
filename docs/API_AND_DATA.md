@@ -75,8 +75,16 @@ and displays buyer/time in Bought. Search, priority filters and alternative sort
 
 ## Chores
 
-- `GET /chores` → `{ chores, activity, rosterUpdate }`, active chores incomplete first, due date then creation order;
-  `activity` contains the latest 12 updates. `GET /chores?deleted=true` returns only the caller's deleted chores.
+- `GET /chores/calendar?month=YYYY-MM` → `{ month, today, entries }`, authenticated
+  and apartment-scoped. Each entry has `key, title, dueDate, assignedMemberIds,
+  completed, projected, chore`. Stored occurrences contain the full chore for
+  detail/completion actions; future schedule previews have `projected: true` and
+  `chore: null`. Actual cover, completion and deletion override the regular schedule.
+  Month browsing creates no future occurrences. Only active plans project new turns.
+
+
+- `GET /chores` → `{ chores, activity, upcoming, rosterUpdate }`, active chores incomplete first, due date then creation order;
+  `activity` contains the latest 12 updates. `upcoming` lists the next ungenerated turn for each active series as `{ seriesId, title, dueDate, assignedMemberIds }`, sorted by due date. It stays visible after completion and does not create future chores early. `GET /chores?deleted=true` returns only the caller's deleted chores.
   `rosterUpdate` is `{ version, plans }`. Plans are the caller's active recurring plans
   missing roommates who joined after the plan was created. Each preview includes
   `seriesId, title, assignmentMode, expectedVersion, addedMemberIds, memberIds,
@@ -129,6 +137,15 @@ and displays buyer/time in Bought. Search, priority filters and alternative sort
   instead of `fromChoreId`. The server checks the reviewed date and starts after
   today and the last already-created occurrence. The selected first roommate owns
   that next occurrence; current assignments and completed history remain unchanged.
+  To change the schedule, also send `intervalDays` / `intervalMonths` and
+  `nextDueDate`. Supported frequencies are daily `(1,0)`, weekly `(7,0)`, every two
+  weeks `(14,0)` and monthly `(0,1)`. A changed frequency or next date reanchors
+  future recurrence after today and every already-created turn, within one year.
+  All due turns are generated first; existing dates, assignees, covers and completed
+  history remain intact. The first selected member owns the new first occurrence.
+  Calendar and reminder projections use the new schedule immediately. Regular
+  assignment-only edits keep the current schedule. `repeat.nextDueDate` exposes the
+  next unmaterialized date for the editor. Schedule changes do not use `fromNextTurn`.
 - `DELETE /chores/:id { expectedVersion? }` → 204, creator only, soft deletion.
 - `POST /chores/:id/restore { expectedVersion? }` → `{ chore }`, creator only, preserving history.
 - `GET /chores/:id/activity` → `{ activity }`, last 100 events in chronological order.

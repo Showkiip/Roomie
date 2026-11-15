@@ -15,9 +15,9 @@ import { writeLocal } from '../../lib/draft-storage';
 type ShoppingList = { id: string; name: string; tag: string; isDefault: boolean; createdBy: string; version: number };
 type ShoppingFeed = { items: ShoppingItem[]; lists: ShoppingList[]; suggestions: string[] };
 const priorities = [
-  { value: 'high', label: 'High priority', detail: 'Buy first', color: '#9E3329', background: '#FFF0ED', rank: 0 },
-  { value: 'normal', label: 'Normal priority', detail: 'For this trip', color: '#405AE6', background: '#EEF1FF', rank: 1 },
-  { value: 'low', label: 'Low priority', detail: 'Can wait', color: '#586575', background: '#EDF1F5', rank: 2 },
+  { value: 'high', label: 'High priority', detail: 'Buy first', color: '#A51F3A', background: '#FDECEC', rank: 0 },
+  { value: 'normal', label: 'Normal priority', detail: 'For this trip', color: '#4A90D9', background: '#EAF2FC', rank: 1 },
+  { value: 'low', label: 'Low priority', detail: 'Can wait', color: '#666666', background: '#F0F0ED', rank: 2 },
 ] as const;
 const priorityInfo = (value: ShoppingPriority) => priorities.find(priority => priority.value === value) ?? priorities[1];
 
@@ -73,20 +73,19 @@ export default function Shopping() {
     if (busy) return;
     setChanging(item.id); setMessage('');
     const saved = await action.submit(`/shopping/${item.id}`, { purchased: !item.purchased, expectedVersion: item.version }, 'PATCH');
-    if (saved) setMessage(item.purchased ? `${item.name} is back on the shopping list.` : `${item.name} marked bought. Your roommates can see your confirmation.`);
+    if (saved) setMessage(item.purchased ? `${item.name} is back on the shopping list.` : `${item.name} marked bought. `);
     setChanging(undefined);
   };
   return <Screen tabs refreshing={resource.loading} onRefresh={() => { void refresh(); }}>
-    <Header apartment={session.apartment.name} title="Shopping" subtitle="See what’s needed. Buy it. Tick it off."
+    <Header apartment={session.apartment.name} title="Shopping"
       right={<View style={[styles.row, { gap: 0 }]}><IconButton icon="refresh" label="Refresh shopping" disabled={resource.loading} onPress={() => { void refresh(); }} /><IconButton icon="plus" label="Create shopping list" disabled={busy} onPress={() => setListForm('new')} /></View>} />
     {lists.length > 1 ? <View style={styles.chips}>{lists.map(list => <Pressable key={list.id} accessibilityRole="button" accessibilityState={{ selected: selected?.id === list.id }} onPress={() => { setListId(list.id); setMessage(''); }} style={[styles.chip, selected?.id === list.id && styles.selectedChip]}><Text style={styles.chipText}>{list.name}{list.tag ? ` · #${list.tag}` : ''}</Text></Pressable>)}</View> : null}
     <View style={[styles.card, { backgroundColor: colors.peach }]}>
       <View style={styles.row}><View style={styles.fill}><Text style={styles.section}>{selected?.name ?? 'Your shopping list'}</Text><Text style={styles.muted}>{resource.data ? `${toBuy.length} to buy · ${urgent.length} high priority · ${bought.length} bought` : 'Loading your shared list…'}</Text></View>{selected?.createdBy === session.member.id ? <IconButton icon="edit" label="Edit shopping list" disabled={busy} onPress={() => setListForm(selected)} /> : null}</View>
-      <Text style={styles.muted}>High priority items come first. Tap Bought after picking up an item.</Text>
       <Button title="+ Add an item" disabled={!selected || busy} onPress={() => setAdding('')} />
     </View>
     <View style={styles.chips}>{[['pending', `To buy${resource.data ? ` · ${toBuy.length}` : ''}`], ['purchased', `Bought${resource.data ? ` · ${bought.length}` : ''}`], ['all', 'All']].map(([value, label]) => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value === 'pending' ? 'To buy' : value === 'purchased' ? 'Bought items' : 'All items'} accessibilityState={{ selected: filter === value }} onPress={() => { setFilter(value); setMessage(''); }} style={[styles.chip, filter === value && styles.selectedChip]}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: showTools }} onPress={() => setShowTools(!showTools)} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={[styles.label, { color: colors.primary }]}>{showTools ? 'Hide filters & sorting' : 'Search, filter & sort'}{query || priorityFilter !== 'all' ? ' · Filters active' : ''}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: showTools }} onPress={() => setShowTools(!showTools)} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={[styles.label, { color: colors.accent }]}>{showTools ? 'Hide filters & sorting' : 'Search, filter & sort'}{query || priorityFilter !== 'all' ? ' · Filters active' : ''}</Text></Pressable>
     {showTools ? <View style={styles.card}>
       <Field label="Search this list" value={query} onChangeText={setQuery} placeholder="Item, quantity or note…" />
       <Text style={styles.label}>Show priority</Text><View style={styles.chips}>{[['all', 'All priorities'], ...priorities.map(priority => [priority.value, priority.label])].map(([value, label]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: priorityFilter === value }} onPress={() => setPriorityFilter(value)} style={[styles.chip, priorityFilter === value && styles.selectedChip]}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
@@ -105,7 +104,7 @@ export default function Shopping() {
     </View>)}
     {resource.data && !visible.length ? <View style={styles.card}><Empty icon="shopping" title={query || priorityFilter !== 'all' ? 'No matching items' : filter === 'purchased' ? 'Nothing bought yet' : 'Your list is clear'} body={query || priorityFilter !== 'all' ? 'Clear the filters to see the rest of your list.' : filter === 'purchased' ? 'Tap Bought beside an item to confirm your purchase.' : 'Add an item and its priority. Everyone at home can see what to buy.'} /></View> : null}
     {filter === 'pending' && available.length ? <View style={{ gap: 8 }}><Text style={styles.label}>Add a usual item</Text><View style={styles.chips}>{available.map(name => <Pressable key={name} accessibilityRole="button" disabled={!selected || busy} onPress={() => setAdding(name)} style={styles.chip}><Text style={styles.chipText}>+ {name}</Text></Pressable>)}</View></View> : null}
-    {bought.length ? <View style={[styles.card, { backgroundColor: colors.lilac }]}><Text style={styles.section}>Got the groceries?</Text><Text style={styles.muted}>Use a smart receipt to share the cost with your roommates.</Text><Button title="Open smart receipts" onPress={() => router.navigate('/(tabs)/receipts')} /></View> : null}
+    {bought.length ? <View style={[styles.card, { backgroundColor: colors.lilac }]}><Text style={styles.section}>Got the groceries?</Text><Text style={styles.muted}>Split the cost with a receipt.</Text><Button title="Open smart receipts" onPress={() => router.navigate('/(tabs)/receipts')} /></View> : null}
     {selected && (adding !== null || editing) ? <ItemForm key={editing?.id ?? 'new'} item={editing} initialName={adding ?? ''} list={selected} lists={lists} onClose={() => { setAdding(null); setEditing(null); }} onSaved={async () => { await resource.refresh(); if (!editing) setFilter('pending'); setPriorityFilter('all'); setQuery(''); }} /> : null}
     {photo ? <PhotoAttachment type="shopping" id={photo.id} title={photo.name} editable onClose={() => setPhoto(null)} /> : null}
     {listForm ? <ListForm list={listForm === 'new' ? null : listForm} onClose={() => setListForm(null)} onSaved={() => resource.refresh()} /> : null}
@@ -129,12 +128,12 @@ function ShoppingCard({ item, members, me, busy, saving, onConfirm, onEdit, onRe
       </View>
       <Pressable accessibilityRole="checkbox" accessibilityLabel={`Mark ${item.name} as ${item.purchased ? 'needed' : 'purchased'}`} accessibilityState={{ checked: item.purchased, disabled: busy, busy: saving }} aria-checked={item.purchased} aria-disabled={busy} disabled={busy} onPress={onConfirm}
         style={({ pressed }) => [{ minWidth: 76, minHeight: 58, padding: 10, borderRadius: 14, gap: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: item.purchased ? colors.lime : colors.primary }, busy && styles.disabled, pressed && { opacity: 0.7 }]}>
-        {saving ? <ActivityIndicator size="small" color={item.purchased ? colors.primary : 'white'} /> : <Icon name={item.purchased ? 'plus' : 'check'} color={item.purchased ? colors.primary : 'white'} size={20} />}
-        <Text style={{ color: item.purchased ? colors.primary : 'white', fontSize: 12, fontWeight: '700' }}>{item.purchased ? 'Buy again' : 'Bought'}</Text>
+        {saving ? <ActivityIndicator size="small" color={item.purchased ? colors.primary : colors.white} /> : <Icon name={item.purchased ? 'plus' : 'check'} color={item.purchased ? colors.primary : colors.white} size={20} />}
+        <Text style={{ color: item.purchased ? colors.primary : colors.white, fontSize: 12, fontWeight: '700' }}>{item.purchased ? 'Buy again' : 'Bought'}</Text>
       </Pressable>
     </View>
     {item.notes ? <Text style={styles.muted}>{item.notes}</Text> : null}
-    {item.purchased ? <Text style={{ color: '#26735F', fontSize: 12, lineHeight: 19 }}>{item.purchasedBy ? `✓ Bought by ${buyer}` : '✓ Bought'}{item.purchasedAt ? ` · ${new Date(item.purchasedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}</Text> : null}
+    {item.purchased ? <Text style={{ color: colors.accent, fontSize: 12, lineHeight: 19 }}>{item.purchasedBy ? `✓ Bought by ${buyer}` : '✓ Bought'}{item.purchasedAt ? ` · ${new Date(item.purchasedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}</Text> : null}
     <View style={[styles.row, { gap: 5 }]}><Avatar name={creator?.displayName ?? 'Roommate'} id={item.createdBy} size={24} /><Text style={[styles.muted, styles.fill, { fontSize: 12 }]}>Added by {item.createdBy === me ? 'you' : creator?.displayName ?? 'a roommate'}</Text><IconButton icon="edit" label={`Edit ${item.name}`} disabled={busy} onPress={onEdit} /><IconButton icon="camera" label={`Photo · ${item.name}`} disabled={busy} onPress={onPhoto} /><IconButton icon="trash" label={`Remove ${item.name}`} disabled={busy} onPress={onRemove} /></View>
     {onMove ? <View style={styles.row}>{(['up', 'down'] as const).map(direction => <Button key={direction} title={`Move ${direction}`} secondary disabled={busy} onPress={() => onMove(direction)} />)}</View> : null}
   </View>;

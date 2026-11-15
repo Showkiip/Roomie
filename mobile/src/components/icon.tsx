@@ -33,7 +33,7 @@ const paths = {
   board: 'M4 3h16v18H4V3ZM8 7h8M8 11h8M8 15h5',
 } as const;
 
-export function Icon({ name, size = 22, color = '#405AE6' }: {
+export function Icon({ name, size = 22, color = '#4A90D9' }: {
   name: keyof typeof paths;
   size?: number;
   color?: ColorValue;

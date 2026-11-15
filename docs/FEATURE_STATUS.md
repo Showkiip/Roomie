@@ -5,7 +5,7 @@ and app. Apply `npm run migrate` in backend after pulling changes. Existing data
 is preserved. The integrated receipt gallery uses `expo-image-picker`; rebuild existing
 Android development apps after pulling (see [Receipts](RECEIPTS.md)).
 
-The main app focuses on recurring chores, shared shopping and AI receipts. The notes board and its API are removed. Calendar, reports, personal expenses and funds remain in the codebase for existing data compatibility but have no entry points in the focused app.
+The main app focuses on recurring chores, shared shopping and AI receipts. The notes board and its API are removed. Household events, reports, personal expenses and funds remain in the codebase for existing data compatibility but have no entry points in the focused app.
 
 ## Requirement sources
 
@@ -17,10 +17,14 @@ features. Exact acceptance against the original slides still requires their text
 | Requirement | Where to use it | Status |
 | --- | --- | --- |
 | Create/join an apartment; roommates and invitations | Welcome / Apartment | Implemented, including QR invitation and profile recovery |
-| Chores as the primary household flow | Home / Chores | Implemented; no expense balance on Home |
+| Chores as the primary household flow | Home / Chores | Filterable To do / Today / Overdue counters, compact task rows and one-tap completion |
+| Home navigation cards | Home | Six icon cards with live counts/details and direct section buttons; shopping priorities, receipt drafts, next repeat, roommates and saved reminder settings |
+| Chore calendar | Home calendar / Chores > Open calendar | Monthly assigned names, status colours, daily agenda with permitted one-tap completion, roommate filter, details and recurring previews |
+| Chore reminders | Home / Calendar bell | Saved 8 am / 6 pm preferences, before/due/overdue scheduling, dated calendar links, native phone alerts and browser in-app reminders |
 | Automatic fair assignment and rotation | Chores > Add chores | All roommates initially selected; automatic first assignments, rotation per repeat |
-| Custom assignment/order and fixed ownership | Add chores > Customize; chore > Edit regular plan | Implemented; selected roster can change without resetting the calendar |
-| Persistent table with current/next assignment | Chores > Household | Implemented; completed routines stay visible |
+| Custom assignment/order and fixed ownership | Add chores > Assignment options; chore > Change schedule or roommates | Selected roster, order, rule, title and effort can be edited |
+| Saved chore schedules | Chores > All chores | Grouped by frequency, current names/status/next date, direct creator-only Change; completed routines stay visible |
+| Editable recurrence | All chores > Change | Daily, weekly, every two weeks or monthly; next date changes persist, update Calendar/reminders and preserve existing turns |
 | Sick/away cover | Open an unfinished chore > Cover this turn | Implemented; only creator changes it, next scheduled cycle remains intact |
 | Effort points and completion history | Custom chore settings / contribution scorecard | Implemented, 1–10 points and 30-day completion credit |
 | Optional comments, completion notes, reminders | Chore details / Home bell | Implemented; native notifications are local and opt-in |

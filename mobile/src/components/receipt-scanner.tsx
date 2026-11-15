@@ -67,13 +67,13 @@ export function ReceiptScanner({ onRead, onClose, automatic = false, summary, on
     <Header title={source === 'gallery' ? 'Upload receipt' : 'Scan receipt'} onBack={onClose} backDisabled={busy} />
     {summary ? <Text style={styles.notice}>{summary}</Text> : null}
     <Text style={styles.muted}>{source === 'gallery' ? 'JPEG, PNG or WebP · Max 4 MB' : 'Keep all items and the total in view.'}</Text>
-    {photo ? <Image source={{ uri: photo }} accessibilityLabel="Selected receipt photo" resizeMode="contain" style={{ height: 300, borderRadius: 22, backgroundColor: '#EEF1F8' }} /> : source === 'camera' ? <>
+    {photo ? <Image source={{ uri: photo }} accessibilityLabel="Selected receipt photo" resizeMode="contain" style={{ height: 300, borderRadius: 22, backgroundColor: '#F0F0ED' }} /> : source === 'camera' ? <>
       {!permission?.granted ? <View style={styles.card}>
         <Text style={styles.section}>Camera access</Text>
         <Button title={permission?.canAskAgain === false ? 'Open settings' : 'Allow camera'} disabled={busy} onPress={() => {
           void (permission?.canAskAgain === false ? Linking.openSettings() : requestPermission()).catch(() => setError('Camera unavailable. Upload an image instead.'));
         }} />
-      </View> : foreground ? <View style={{ height: 300, borderRadius: 22, overflow: 'hidden', backgroundColor: '#17243F' }}>
+      </View> : foreground ? <View style={{ height: 300, borderRadius: 22, overflow: 'hidden', backgroundColor: '#202020' }}>
         <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" onCameraReady={() => setReady(true)} onMountError={() => { setReady(false); setError('Camera unavailable. Upload an image instead.'); }} />
       </View> : <Text style={styles.muted}>Return to Roomie to use the camera.</Text>}
       {permission?.granted ? <Button title="Take receipt photo" disabled={busy || !ready || !foreground} onPress={() => { void prepare('camera'); }} /> : null}

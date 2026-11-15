@@ -30,11 +30,11 @@ export async function syncNotifications(memberId:string,plans:PlannedReminder[],
     const desiredKeys=new Set(desired.map(p=>p.key));
     for(const old of scheduled)if(old.content.data?.memberId!==memberId || !desiredKeys.has(String(old.content.data?.key)))await cancelScheduledNotificationAsync(old.identifier);
     for(const plan of desired){
-      const signature=`${plan.at}:${plan.title}:${plan.body}`;
+      const signature=JSON.stringify({at:plan.at,title:plan.title,body:plan.body,route:plan.route,date:plan.date});
       const old=scheduled.find(n=>n.content.data?.memberId===memberId && n.content.data?.key===plan.key);
       if(old?.content.data?.signature===signature){records.set(plan.key,{key:plan.key,at:plan.at});continue;}
       if(old)await cancelScheduledNotificationAsync(old.identifier);
-      await scheduleNotificationAsync({identifier:`roomie:${memberId}:${plan.key}`,content:{title:plan.title,body:plan.body,data:{roomie:true,memberId,key:plan.key,signature,route:plan.route}},trigger:{type:SchedulableTriggerInputTypes.DATE,date:new Date(plan.at),channelId:'roomie-reminders'}});
+      await scheduleNotificationAsync({identifier:`roomie:${memberId}:${plan.key}`,content:{title:plan.title,body:plan.body,data:{roomie:true,memberId,key:plan.key,signature,route:plan.route,...(plan.date?{date:plan.date}:{})}},trigger:{type:SchedulableTriggerInputTypes.DATE,date:new Date(plan.at),channelId:'roomie-reminders'}});
       records.set(plan.key,{key:plan.key,at:plan.at});
     }
     return {scheduled:[...records.values()].slice(-500),permitted:true};
@@ -42,8 +42,11 @@ export async function syncNotifications(memberId:string,plans:PlannedReminder[],
 }
 async function cancelOwned(){for(const notification of await getAllScheduledNotificationsAsync())if(notification.content.data?.roomie===true)await cancelScheduledNotificationAsync(notification.identifier);}
 export const cancelRoomieNotifications=()=>serial(cancelOwned);
-export function notificationNavigation(onRoute:(route:string,memberId:string)=>void){
-  const route=(response:NotificationResponse)=>{const data=response.notification.request.content.data ?? {};if(data.roomie===true && (data.route==='/(tabs)/chores' || data.route==='/(tabs)/receipts' || data.route==='/(tabs)/money') && typeof data.memberId==='string')onRoute(data.route==='/(tabs)/money' ? '/(tabs)/receipts' : data.route,data.memberId);};
+export function notificationNavigation(onRoute:(route:string,memberId:string,date?:string)=>void){
+  const route=(response:NotificationResponse)=>{
+    const data=response.notification.request.content.data ?? {};
+    if(data.roomie===true && typeof data.route==='string' && typeof data.memberId==='string')onRoute(data.route,data.memberId,typeof data.date==='string'?data.date:undefined);
+  };
   const sub=addNotificationResponseReceivedListener(route);
   const last=getLastNotificationResponse();
   if(last){route(last);void clearLastNotificationResponseAsync();}

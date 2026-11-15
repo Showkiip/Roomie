@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 import { useSession } from './session';
 import { ReminderFeed } from '../lib/household';
 import { readLocal,writeLocal } from '../lib/draft-storage';
-import { defaultPreferences,planReminders,ReminderPreferences,ReminderRecord } from '../lib/reminder-plan';
+import { defaultPreferences,planReminders,reminderDestination,ReminderPreferences,ReminderRecord } from '../lib/reminder-plan';
 import { allowNotifications,cancelRoomieNotifications,notificationNavigation,notificationsSupported,syncNotifications } from '../lib/notifications';
 import { subscribeHousehold } from '../lib/household-events';
 
@@ -18,6 +18,7 @@ export function ReminderProvider({children}:{children:React.ReactNode}){
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const activeSync=useRef(false);
+  const updating=useRef(false);
   const preferences=saved && saved.memberId===memberId ? saved.preferences : defaultPreferences;
   const feed=feedState?.memberId===memberId ? feedState?.feed ?? null : null;
   const ready=!!memberId && saved?.memberId===memberId;
@@ -55,20 +56,21 @@ export function ReminderProvider({children}:{children:React.ReactNode}){
     const interval=setInterval(()=>{void sync();},60000);
     const unsubscribe=subscribeHousehold(()=>{void sync();});
     const appState=AppState.addEventListener('change',state=>{if(state==='active')void sync();});
-    const navigation=notificationNavigation((route,owner)=>{if(alive && owner===memberId)router.navigate(route as '/(tabs)/chores'|'/(tabs)/receipts');});
+    const navigation=notificationNavigation((route,owner,date)=>{const target=reminderDestination(route,date);if(alive && owner===memberId && target)router.push(target);});
     return()=>{alive=false;clearInterval(interval);clearTimeout(retryTimer);unsubscribe();appState.remove();navigation();void cancelRoomieNotifications().catch(()=>undefined);};
   },[memberId,ready,preferences,request]);
   const update=useCallback(async(change:Partial<ReminderPreferences>)=>{
-    if(!memberId || !ready || busy)return;
-    setBusy(true);setError('');
+    if(!memberId || !ready || updating.current)return;
+    updating.current=true;setBusy(true);setError('');
     try{
       const next={...preferences,...change};
-      if((next.chores || next.receipts) && !(await allowNotifications())){setError('Notifications weren’t allowed. You can enable them later in device settings.');return;}
+      const enabling=(next.chores && !preferences.chores)||(next.receipts && !preferences.receipts);
+      if(notificationsSupported && enabling && !(await allowNotifications())){setError('Notifications weren’t allowed. You can enable them later in device settings.');return;}
       await writeLocal(`roomie.reminders.${memberId}`,next);
       setSaved({memberId,preferences:next});
     }catch(e){setError(e instanceof Error ? e.message : 'Could not save reminder preferences.');}
-    finally{setBusy(false);}
-  },[memberId,ready,busy,preferences]);
+    finally{updating.current=false;setBusy(false);}
+  },[memberId,ready,preferences]);
   return <Context.Provider value={{preferences,ready,supported:notificationsSupported,feed,error,busy,update}}>{children}</Context.Provider>;
 }
 export function useReminders(){const value=useContext(Context);if(!value)throw new Error('Reminders need ReminderProvider');return value;}

@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chorePlanRows, hasChoreCover, orderForChoreTurn } from '../src/lib/chores.ts';
+import { choreFrequency, chorePlanRows, hasChoreCover, orderForChoreTurn, repeatLabel } from '../src/lib/chores.ts';
 
 const turn = (id, patch = {}) => ({ id, title: 'Kitchen', dueDate: '2026-10-19', completed: false, deletedAt: null, createdAt: '2026-10-19T12:00:00Z', assignedMemberIds: ['alex'], regularMemberIds: ['alex'], repeat: { id: 'weekly' }, ...patch });
+test('saved frequency groups distinguish all recurrence choices and stopped plans', () => {
+  for (const [days, months, label] of [[1, 0, 'Daily'], [7, 0, 'Weekly'], [14, 0, 'Every 2 weeks'], [0, 1, 'Monthly']]) {
+    const chore = turn('frequency', { repeat: { active: true, intervalDays: days, intervalMonths: months, assignmentMode: 'fixed' } });
+    assert.equal(choreFrequency(chore), label);
+    assert.equal(repeatLabel(chore), `${label} · Fixed roommate`);
+  }
+  assert.equal(choreFrequency(turn('once', { repeat: null })), 'One time');
+  assert.equal(choreFrequency(turn('stopped', { repeat: { active: false } })), 'Stopped');
+});
 test('table retains one row per regular chore and selects the earliest unfinished turn', () => {
   const old = turn('old'), done = turn('done', { dueDate: '2026-10-26', completed: true }), next = turn('next', { dueDate: '2026-11-02' });
   const rows = chorePlanRows([next, done, old]);

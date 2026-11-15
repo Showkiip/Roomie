@@ -6,6 +6,6 @@ import { ReminderProvider } from '../context/reminders';
 export default function RootLayout() {
   return <SessionProvider><ReminderProvider>
     <StatusBar style="dark" />
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F5F6FA' } }} />
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F8F9FA' } }} />
   </ReminderProvider></SessionProvider>;
 }

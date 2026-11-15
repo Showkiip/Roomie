@@ -13,8 +13,8 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
   }
   const choreFrom = row => ({ id: row.id, title: row.title, assignedTo: row.assigned_to, dueDate: row.due_date, completed: row.completed, createdBy: row.created_by, createdAt: row.created_at, assignedMemberIds: row.assigned_member_ids, assignmentChangedBy: row.assignment_changed_by, assignmentChangedAt: row.assignment_changed_at, assignmentReason: row.assignment_reason,
     regularMemberIds: row.regular_member_ids, points:row.points, nextTurn:nextTurn(row), description: row.description, completedBy: row.completed_by, completedAt: row.completed_at, deletedAt: row.deleted_at, version: row.version,
-    repeat: row.series_id ? { id: row.series_id, title: row.series_title, description: row.series_description, points:row.series_points, intervalDays: row.interval_days, intervalMonths: row.interval_months, assignmentMode: row.assignment_mode, rotationMemberIds: row.rotation_member_ids, active: row.series_active, version: row.series_version } : null });
-  const choreSelect = `SELECT c.*, to_char(c.due_date,'YYYY-MM-DD') AS due_date, to_char(s.start_date,'YYYY-MM-DD') AS start_date, s.rotation_offset, s.interval_days, s.interval_months, s.assignment_mode, s.rotation_member_ids, s.active AS series_active, s.version AS series_version, s.title AS series_title, s.description AS series_description, s.points AS series_points
+    repeat: row.series_id ? { id: row.series_id, title: row.series_title, description: row.series_description, points:row.series_points, intervalDays: row.interval_days, intervalMonths: row.interval_months, assignmentMode: row.assignment_mode, rotationMemberIds: row.rotation_member_ids, active: row.series_active, version: row.series_version, nextDueDate: row.series_active ? nextRosterDate(row, today()) ?? null : null } : null });
+  const choreSelect = `SELECT c.*, to_char(c.due_date,'YYYY-MM-DD') AS due_date, to_char(s.start_date,'YYYY-MM-DD') AS start_date, to_char(s.generated_through,'YYYY-MM-DD') AS generated_through, s.rotation_offset, s.interval_days, s.interval_months, s.assignment_mode, s.rotation_member_ids, s.active AS series_active, s.version AS series_version, s.title AS series_title, s.description AS series_description, s.points AS series_points
     FROM chores c LEFT JOIN chore_series s ON s.id=c.series_id`;
   const activitySelect = `SELECT a.id, a.chore_id AS "choreId", c.title AS "choreTitle", a.member_id AS "memberId",
     m.display_name AS "displayName", a.kind, a.message, a.created_at AS "createdAt"
@@ -75,6 +75,16 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
       if (dates.length) await client.query('UPDATE chore_series SET generated_through=$1 WHERE id=$2', [dates.at(-1), s.id]);
     }
   }
+  async function upcomingTurns(client, apartmentId) {
+    const { rows } = await client.query(`SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date,
+      to_char(generated_through,'YYYY-MM-DD') AS generated_through
+      FROM chore_series WHERE apartment_id=$1 AND active`, [apartmentId]);
+    return rows.flatMap(series => {
+      const from = addDays(series.generated_through > today() ? series.generated_through : today(), 1);
+      const [dueDate] = recurrenceDates(series, from, addDays(from, 366), 1);
+      return dueDate ? [{ seriesId: series.id, title: series.title, dueDate, assignedMemberIds: assignedMembers(series, dueDate) }] : [];
+    }).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title) || a.seriesId.localeCompare(b.seriesId));
+  }
   app.get('/chores', authenticate, async (req, res) => {
     const result = await transaction(pool, async client => {
       await client.query('SELECT id FROM apartments WHERE id=$1 FOR UPDATE',[req.session.apartment.id]);
@@ -82,9 +92,35 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
       const deleted = req.query.deleted === 'true';
       const { rows } = await client.query(`${choreSelect} WHERE c.apartment_id=$1 AND ${deleted ? 'c.deleted_at IS NOT NULL AND c.created_by=$2' : 'c.deleted_at IS NULL'} ORDER BY c.completed,c.due_date NULLS LAST,c.created_at DESC`, deleted ? [req.session.apartment.id,req.session.member.id] : [req.session.apartment.id]);
       const { rows: recentActivity } = await client.query(`${activitySelect} WHERE c.apartment_id=$1 AND c.deleted_at IS NULL ORDER BY a.created_at DESC,a.id DESC LIMIT 12`,[req.session.apartment.id]);
-      return { chores: rows.map(choreFrom), activity: recentActivity, ...(!deleted ? { rosterUpdate: (await rosterPreview(client, req)).preview } : {}) };
+      return { chores: rows.map(choreFrom), activity: recentActivity, ...(!deleted ? { upcoming: await upcomingTurns(client, req.session.apartment.id), rosterUpdate: (await rosterPreview(client, req)).preview } : {}) };
     });
     res.json(result);
+  });
+  app.get('/chores/calendar', authenticate, async (req, res) => {
+    const month = req.query.month;
+    if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month.startsWith('0000')) fail(400, 'Choose a month as YYYY-MM.');
+    const start = `${month}-01`;
+    const last = new Date(`${start}T12:00:00Z`);
+    last.setUTCMonth(last.getUTCMonth() + 1);
+    last.setUTCDate(0);
+    const end = last.toISOString().slice(0, 10);
+    res.json(await transaction(pool, async client => {
+      const apartmentId = req.session.apartment.id;
+      await client.query('SELECT id FROM apartments WHERE id=$1 FOR UPDATE', [apartmentId]);
+      await generateChores(client, apartmentId);
+      const { rows } = await client.query(`${choreSelect} WHERE c.apartment_id=$1 AND c.due_date BETWEEN $2::date AND $3::date ORDER BY c.due_date,c.title,c.id`, [apartmentId, start, end]);
+      const entries = new Map();
+      for (const row of rows) {
+        const key = row.series_id ? `${row.series_id}:${row.due_date}` : row.id;
+        entries.set(key, row.deleted_at ? null : { key, title: row.title, dueDate: row.due_date, assignedMemberIds: row.assigned_member_ids, completed: row.completed, projected: false, chore: choreFrom(row) });
+      }
+      const { rows: series } = await client.query(`SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date FROM chore_series WHERE apartment_id=$1 AND active`, [apartmentId]);
+      for (const plan of series) for (const dueDate of recurrenceDates(plan, start, end, 31)) {
+        const key = `${plan.id}:${dueDate}`;
+        if (!entries.has(key)) entries.set(key, { key, title: plan.title, dueDate, assignedMemberIds: assignedMembers(plan, dueDate), completed: false, projected: true, chore: null });
+      }
+      return { month, today: today(), entries: [...entries.values()].filter(Boolean).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title) || a.key.localeCompare(b.key)) };
+    }));
   });
   async function createChores(client,req,titles,batch=false) {
     const apartmentId=req.session.apartment.id;
@@ -341,6 +377,29 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
       const selected=await participants(client,req.session.apartment.id,req.body.assignedMemberIds);
       if(mode==='fixed' && selected.length!==1)fail(400,'Choose one regular roommate for a fixed chore.');
       const points=pointsValue(req.body.points??series.points);
+      const intervalDays=req.body.intervalDays ?? series.interval_days;
+      const intervalMonths=req.body.intervalMonths ?? series.interval_months;
+      if(!((intervalMonths===0 && [1,7,14].includes(intervalDays)) || (intervalMonths===1 && intervalDays===0)))fail(400,'Choose daily, weekly, every two weeks or monthly.');
+      const nextDue=nextRosterDate(series,today());
+      const requestedDue=req.body.nextDueDate===undefined ? nextDue : date(req.body.nextDueDate);
+      const reschedule=intervalDays!==series.interval_days || intervalMonths!==series.interval_months || requestedDue!==nextDue;
+      if(reschedule){
+        // Materialize all due turns before moving the schedule anchor so missed
+        // chores, completed history and temporary cover retain their dates.
+        let remaining;
+        do {
+          await generateChores(client,req.session.apartment.id);
+          const {rows:[caughtUp]}=await client.query("SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date,to_char(generated_through,'YYYY-MM-DD') AS generated_through FROM chore_series WHERE id=$1",[series.id]);
+          remaining=recurrenceDates(caughtUp,addDays(caughtUp.generated_through,1),today(),1).length;
+        } while(remaining);
+        const {rows:[last]}=await client.query("SELECT to_char(max(due_date),'YYYY-MM-DD') AS due_date FROM chores WHERE series_id=$1",[series.id]);
+        if(!requestedDue || requestedDue<=today() || (last.due_date && requestedDue<=last.due_date) || requestedDue>addDays(today(),365))fail(400,`Choose a next date after ${last.due_date && last.due_date>today() ? last.due_date : today()} and within one year. Existing turns keep their dates.`);
+        if(req.body.fromNextTurn)fail(400,'Edit the regular schedule to change its frequency.');
+        await client.query('UPDATE chore_series SET title=$1,description=$2,rotation_member_ids=$3,assignment_mode=$4,rotation_offset=0,points=$5,interval_days=$6,interval_months=$7,start_date=$8,generated_through=$9,version=version+1 WHERE id=$10',[title,description,selected,mode,points,intervalDays,intervalMonths,requestedDue,addDays(requestedDue,-1),series.id]);
+        const {rows:[turn]}=await client.query('SELECT id FROM chores WHERE series_id=$1 AND deleted_at IS NULL ORDER BY due_date DESC LIMIT 1',[series.id]);
+        if(turn)await activity(client,req,turn.id,'updated',`Schedule changed from ${requestedDue}. Existing turns keep their dates and assignments.`);
+        return {saved:true};
+      }
       let effectiveFrom=series.start_date;
       if(req.body.fromNextTurn !== undefined && typeof req.body.fromNextTurn !== 'boolean') fail(400, 'Choose when the plan changes begin.');
       if(req.body.fromNextTurn){
@@ -351,6 +410,7 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
         if(!turn)fail(404,'This turn is no longer available.');
         effectiveFrom=turn.due_date;
       }
+      if(effectiveFrom<series.start_date)effectiveFrom=series.start_date;
       // The first member in the custom order owns the effective turn, even when
       // the series began months ago or the number of participating roommates changed.
       const index=periodIndex(series,effectiveFrom);

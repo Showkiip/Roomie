@@ -27,14 +27,15 @@ export function assignedMembers(series,dueDate) {
   return series.assignment_mode==='together' ? [...series.rotation_member_ids] : series.assignment_mode==='fixed' ? series.rotation_member_ids.slice(0,1) : [rotationMember(series,dueDate)];
 }
 export function recurrenceDates(series, from, to, limit = 400) {
+  const fromTime = Date.parse(from), toTime = Date.parse(to);
   let index = series.interval_months
     ? Math.max(0,(Number(from.slice(0,4))-Number(series.start_date.slice(0,4)))*12 + Number(from.slice(5,7))-Number(series.start_date.slice(5,7)))
     : Math.max(0,Math.ceil((Date.parse(from)-Date.parse(series.start_date))/86400000/series.interval_days));
   const dates = [];
   while(dates.length<limit){
     const date=occurrenceDate(series,index++);
-    if(date>to)break;
-    if(date>=from)dates.push(date);
+    if(Date.parse(date)>toTime)break;
+    if(Date.parse(date)>=fromTime)dates.push(date);
   }
   return dates;
 }

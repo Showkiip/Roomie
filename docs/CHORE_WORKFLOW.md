@@ -5,15 +5,17 @@ completion status, comments and history. New plans default to **Rotate fairly**,
 weekly, with all currently loaded roommates selected. Automatic assignment needs
 no AI key.
 
+The compact form uses **Chores → People → Repeat**. Assignment options and checklists are optional. Workload estimates stay out of the form. Same-name profiles have distinct labels (for example Ali · 1 and Ali (you)); profiles are not merged automatically.
+
 ## Create a plan once
 
 1. Open Chores or Home > **Add chores**. Choose kitchen, bathroom, trash, floors,
    living room, hallway, or your own task.
-2. Select participating roommates. Choose **Rotate fairly** so each repeat passes
-   the job to the next roommate, or **Keep same person** for fixed responsibility.
+2. Select participating roommates. Choose **Take turns** so each repeat passes
+   the job to the next roommate, or **Same person** for fixed responsibility.
 3. Review the **First → next turn** preview. Initial assignments are automatically
    balanced using estimated effort load, including existing responsibilities.
-4. Optionally open **Customize order & effort**. Choose **Use my order** to start
+4. Optionally open **Assignment options**. Choose **My order** to start
    chores with the first, second, etc. roommate in the displayed list. Use up/down
    controls to reorder participants. Automatic balancing also follows this cycle,
    but chooses the starting person from current estimated loads.
@@ -30,9 +32,9 @@ selected roommate once per full cycle. Monthly dates preserve the original day:
 
 Rotation follows scheduled dates, not completion order. Finishing late, reopening,
 refreshing the app or skipping a deleted turn does not reshuffle other turns.
-A one-time task has no subsequent turn. Upcoming turns appear when their due date
-arrives and the app syncs; marking a turn done does not bring its next date forward.
-New plans can include all current roommates with **Include all current roommates**.
+A one-time task has no subsequent turn. The next repeat is visible immediately under **Next repeats** on Home and Chores.
+Its actionable turn appears when the due date arrives and the app syncs; marking a turn done does not bring its next date forward.
+New plans can include all current roommates with **Select all**.
 
 ## When a roommate joins later
 
@@ -68,7 +70,7 @@ score, or a guarantee of identical effort every week. A full rotation shares eac
 job across its participants. Different participant subsets, frequencies, points
 and temporary covers can still produce unequal work in a particular period.
 
-**Everyone’s contribution** shows completed turns and effort points during the
+**More options > Everyone’s contribution** shows completed turns and effort points during the
 last 30 calendar days. Credit is shared between that turn’s actual assignees,
 including substitutes; an unassigned turn credits its recorded completer. Reopening
 or deleting removes its current credit. Completed history retains its recorded
@@ -80,16 +82,25 @@ Tap **Refresh assignments**, review the latest plan, then save. Interrupted plan
 saves can be confirmed safely without creating duplicates. Closing an unsaved form
 keeps its draft; **Discard this draft** clears it.
 
+## Chore calendar
+
+Open the calendar from Home’s calendar button or Chores > **Open calendar**.
+Dates show roommate names: red for overdue, amber for today, blue for upcoming,
+and green for done. Tap a date to see its chores and full names. Open an existing
+chore to finish it or view its details. Future recurring turns show the saved
+rotation without creating tasks early. **My chores** filters the calendar to you.
+
 ## Finish your chores
 
-Chores opens on **My chores**, showing unfinished turns assigned to you and any unassigned chores. Tap **Mark [chore] done** directly from a card, or open it for cover, editing, comments and completion history. Each recurring card and its details show the next scheduled roommate and date. Completion keeps the recurring schedule unchanged. **Household** opens the complete plan table.
+Chores opens on **My chores**, showing unfinished turns assigned to you and any unassigned chores. Tap **Mark [chore] done** directly from a card, or open it for cover, editing, comments and completion history. Each recurring card and its details show the next scheduled roommate and date. Completion keeps the recurring schedule unchanged. **All chores** opens the saved household schedules.
 
-## Read the table
+## View saved schedules
 
-**Household** shows one row per recurring chore or one-time task, including done
-work. Columns show the job/schedule/points, who is doing this turn, and status plus
-the next scheduled regular roommate/date. Temporary cover is labeled with the
-original roommate and reason. On narrow screens, swipe sideways if needed.
+**All chores** shows one row per recurring chore or one-time task, including done
+work, grouped under Daily, Weekly, Every 2 weeks, Monthly, One time and Stopped.
+Each row shows the chore, current assignees, status/date and next scheduled date.
+Temporary cover identifies the original roommate. Tap a row for its details or
+the creator's **Change** action to edit its saved schedule directly.
 
 When multiple turns remain unfinished, the earliest is shown with their count.
 Finishing it reveals the next unfinished turn. **My chores**, **Done**, and
@@ -104,7 +115,7 @@ household chores** button; opening it does not delete anything.
 
 ## Change participants, order or assignment rule
 
-The creator opens a chore > **Edit regular plan**. Fixed, rotating and together
+The creator opens **All chores > Change**, or a chore > **Change schedule or roommates**. Fixed, rotating and together
 plans can be changed. Choose the rule, participating roommates, order, title,
 checklist and effort points. **Include all roommates** helps add newly joined people.
 
@@ -113,7 +124,14 @@ starts the order from that turn’s regular owner so a title-only edit does not 
 its cycle. The server reanchors future rotation even when the participant count
 changes. Changes apply to unfinished turns from the selected date onward and
 future turns. Completed history and existing temporary covers stay intact.
-The due schedule stays unchanged; stop repeating and add a new plan to change it.
+To change recurrence, choose Daily, Weekly, Every 2 weeks or Monthly and the
+**Next schedule date**. Save changes to update the schedule, Calendar and reminders.
+The date must be after today and all existing turns, within one year. Existing
+turns keep their dates, assignments, cover and completion. New turns start on the
+chosen date with the first selected roommate, then follow the saved rule. Monthly
+plans keep the new day-of-month anchor through short months and leap years.
+Changing only participants or title leaves recurrence unchanged. Stopped plans
+can still have individual turns edited; stopping itself remains in chore options.
 Version checks reject stale edits instead of overwriting another saved change.
 
 ## Cover a sick or absent roommate
@@ -144,14 +162,20 @@ new identity and does not transfer ownership.
 ## Reminders and sync
 
 Manual nudges appear in activity and the assignees’ Home, at most once per chore
-per 24 hours. Automatic reminders are opt-in under Home’s bell: pre-turn alerts and
-three scheduled daily follow-ups, extended on later foreground syncs. Alerts use
-the actual assignment and saved future cycle.
+per 24 hours. Automatic reminders are opt-in under the bell in Home or Calendar. Choose 8 am or
+6 pm for alerts the day before, on the due date, and three daily overdue follow-ups,
+extended on later foreground syncs. Alerts use
+the actual assignment and saved future cycle. Tapping a chore notification opens
+that due date in Calendar. Completed, reassigned and deleted chores leave your
+reminder plan on the next sync.
 
 Native notifications are local, not server push. Opening the app is needed to learn
 new roommate updates or cancel stale scheduled alerts. Active screens refresh on
 focus, pull-to-refresh and every 10 seconds. No background server-push service is
-configured. Browser notifications are in-app only.
+configured. Browser reminders are in-app only: saved preferences, current due/overdue counts,
+and a reminder preview are available. The mobile app schedules phone notifications
+after permission is granted. Changing time or disabling reminders does not require
+a new permission prompt.
 
 ## Upgrade and checks
 

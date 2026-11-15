@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import type { Member } from '../lib/api';
 import type { Chore, ChoreRosterPlan, ChoreRosterUpdate } from '../lib/household';
 import { dueLabel } from '../lib/household';
+import { memberLabel } from '../lib/member-label';
 import { useFormAction } from '../hooks/use-resource';
 import { Button, Sheet, styles } from './ui';
 import { EditChore } from './chore-forms';
@@ -14,7 +15,7 @@ export function ChoreRoommates({ update, chores, members, onSaved, onAdd, disabl
   const [review, setReview] = useState<{ mode: 'auto' | 'manual'; update: ChoreRosterUpdate }>();
   const [editing, setEditing] = useState<{ chore: Chore; plan: ChoreRosterPlan }>();
   const action = useFormAction(async () => { await onSaved(); setReview(undefined); }, true);
-  const name = (id: string) => members.find(m => m.id === id)?.displayName ?? 'Roommate';
+  const name = (id: string) => memberLabel(members, id);
   const newIds = [...new Set(update.plans.flatMap(plan => plan.addedMemberIds))];
   const rotating = (review?.update ?? update).plans.filter(plan => plan.assignmentMode === 'rotate');
   if (editing) return <EditChore chore={editing.chore} members={members}
@@ -24,18 +25,18 @@ export function ChoreRoommates({ update, chores, members, onSaved, onAdd, disabl
   return <>
     <View style={styles.card}>
       <Text style={styles.section}>New roommates joined</Text>
-      <Text style={styles.body}>{newIds.map(name).join(', ')} can join your existing chore plans.</Text>
-      <Text style={styles.muted}>Keep current chores assigned. Choose automatic rotation or assign their future chores yourself.</Text>
+      <Text style={styles.body}>{newIds.map(name).join(', ')} joined.</Text>
+      <Text style={styles.muted}>Add them to future turns.</Text>
       <Button title="Add to automatic rotation" secondary disabled={disabled || !rotating.length}
         onPress={() => setReview({ mode: 'auto', update })} />
       <Button title="Assign manually" secondary disabled={disabled} onPress={() => setReview({ mode: 'manual', update })} />
-      {!rotating.length ? <Text style={styles.muted}>Your existing plans use fixed or shared assignments. Edit a plan to rotate, or add a new chore.</Text> : null}
+      {!rotating.length ? <Text style={styles.muted}>Edit a plan to include them.</Text> : null}
     </View>
     {review ? <Sheet title={review.mode === 'auto' ? 'Review future rotation' : 'Assign future chores'} busy={action.busy}
       onClose={() => { if (!action.locked) { setReview(undefined); action.setError(''); } }}>
-      <Text style={styles.notice}>Current, overdue and completed turns keep their assignments. Changes begin at the next scheduled recurrence.</Text>
+      <Text style={styles.notice}>Only future turns change.</Text>
       {review.mode === 'auto' ? <>
-        <Text style={styles.body}>New roommates join the cycle after the existing order. The previously scheduled next roommate keeps their place.</Text>
+        <Text style={styles.body}>New roommates join the end of the cycle.</Text>
         {rotating.map(plan => <View key={plan.seriesId} style={styles.card}>
           <Text style={styles.section}>{plan.title}</Text>
           <Text style={styles.muted}>Adding {plan.addedMemberIds.map(name).join(', ')} from {dueLabel(plan.effectiveFrom)}.</Text>

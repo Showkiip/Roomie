@@ -71,5 +71,5 @@ export function InviteScanner({ onCode, onClose, recovery = false }: { onCode: (
 }
 
 const s = StyleSheet.create({
-  preview: { height: 320, borderRadius: 18, overflow: 'hidden', backgroundColor: '#405AE6' },
+  preview: { height: 320, borderRadius: 18, overflow: 'hidden', backgroundColor: '#242424' },
 });

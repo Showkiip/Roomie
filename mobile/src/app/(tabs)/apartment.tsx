@@ -8,6 +8,7 @@ import { useMembers } from '../../hooks/use-members';
 import { ReminderSettings } from '../../components/reminder-settings';
 import { RecoverySettings } from '../../components/recovery-settings';
 import { apartmentInviteLink } from '../../lib/invitations';
+import { memberLabel } from '../../lib/member-label';
 
 export default function Apartment() {
   const { session, signOut } = useSession();
@@ -40,7 +41,7 @@ export default function Apartment() {
     <View style={styles.row}><Text style={[styles.section, styles.fill]}>Roommates</Text><Text style={styles.muted}>{members.length} · {session.apartment.currency}</Text></View>
     <View style={styles.card}>
       {loading && !members.length ? <ActivityIndicator color={colors.primary} /> : null}
-      {members.map((member, index) => <View key={member.id} style={{ gap: 14 }}>{index ? <View style={styles.rule} /> : null}<View style={styles.row}><Avatar name={member.displayName} id={member.id} size={38} /><Text style={[styles.label, styles.fill]}>{member.displayName}</Text>{member.id === session.member.id ? <Text style={styles.muted}>You</Text> : null}</View></View>)}
+      {members.map((member, index) => <View key={member.id} style={{ gap: 14 }}>{index ? <View style={styles.rule} /> : null}<View style={styles.row}><Avatar name={member.displayName} id={member.id} size={38} /><Text style={[styles.label, styles.fill]}>{memberLabel(members, member.id)}</Text>{member.id === session.member.id ? <Text style={styles.muted}>You</Text> : null}</View></View>)}
     </View>
     <Text style={styles.section}>Your apartment</Text>
     <View style={{ gap: 10 }}>

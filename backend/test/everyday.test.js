@@ -55,6 +55,48 @@ describe('everyday improvements with PostgreSQL',()=>{
   assert.equal((await request('/chores')).body.chores.length,1);
   today='2026-10-27';assert.equal((await request('/chores')).body.chores.find(c=>c.dueDate===today).assignedTo,david.member.id);
  });
+ it('shows next repeats after completion without generating future chores early',async()=>{
+  const first=(await weekly()).body.chore;
+  const upcoming=async()=> (await request('/chores')).body.upcoming.filter(turn=>turn.seriesId===first.repeat.id);
+  const [next]=await upcoming();
+  assert.deepEqual(next,{seriesId:first.repeat.id,title:first.title,dueDate:'2026-10-20',assignedMemberIds:[alex.member.id]});
+  await request(`/chores/${first.id}`,{method:'PATCH',body:{completed:true,expectedVersion:first.version}});
+  assert.deepEqual(await upcoming(),[next]);assert.deepEqual(await upcoming(),[next]);
+  assert.equal((await request('/chores')).body.chores.length,1);
+  assert.deepEqual((await request('/chores',{token:other.token})).body.upcoming,[]);
+  today='2026-10-20';
+  const results=await Promise.all([request('/chores'),request('/chores'),request('/chores',{token:alex.token})]);
+  for(const result of results){
+   assert.equal(result.body.chores.length,2);
+   const due=result.body.chores.find(chore=>chore.dueDate===today);
+   assert.equal(due.assignedTo,alex.member.id);assert.equal(due.completed,false);
+   assert.equal(result.body.upcoming[0].dueDate,'2026-10-27');
+   assert.deepEqual(result.body.upcoming[0].assignedMemberIds,[david.member.id]);
+  }
+ });
+ it('projects daily, fortnightly and monthly repeats without moving their dates on completion',async()=>{
+  today='2028-01-31';
+  for(const [days,months,nextDate,after] of [[1,0,'2028-02-01','2028-02-02'],[14,0,'2028-02-14','2028-02-28'],[0,1,'2028-02-29','2028-03-31']]){
+   today='2028-01-31';
+   const first=(await weekly({title:`Schedule ${days}/${months}`,intervalDays:days,intervalMonths:months})).body.chore;
+   await request(`/chores/${first.id}`,{method:'PATCH',body:{completed:true}});
+   const preview=(await request('/chores')).body.upcoming.find(turn=>turn.seriesId===first.repeat.id);
+   assert.equal(preview.dueDate,nextDate);assert.deepEqual(preview.assignedMemberIds,[alex.member.id]);
+   today=nextDate;
+   const feed=(await request('/chores')).body;
+   const due=feed.chores.filter(chore=>chore.repeat?.id===first.repeat.id && chore.dueDate===nextDate);
+   assert.equal(due.length,1);assert.equal(due[0].assignedTo,alex.member.id);
+   assert.equal(feed.upcoming.find(turn=>turn.seriesId===first.repeat.id).dueDate,after);
+   await request(`/chore-series/${first.repeat.id}/stop`,{body:{}});
+  }
+ });
+ it('does not show stopped or one-time chores as next repeats',async()=>{
+  await weekly({title:'One time',intervalDays:0});
+  const first=(await weekly()).body.chore;
+  assert.equal((await request('/chores')).body.upcoming.length,1);
+  await request(`/chore-series/${first.repeat.id}/stop`,{body:{}});
+  assert.deepEqual((await request('/chores')).body.upcoming,[]);
+ });
  it('keeps calendar-month anchors across short months, leap years and year boundaries',()=>{
   const series={start_date:'2026-01-31',interval_days:0,interval_months:1,rotation_member_ids:['David','Alex']};
   assert.deepEqual(recurrenceDates(series,'2026-01-31','2026-04-30'),['2026-01-31','2026-02-28','2026-03-31','2026-04-30']);

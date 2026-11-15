@@ -33,7 +33,10 @@ Photos are not stored. Details: [docs/RECEIPTS.md](docs/RECEIPTS.md).
 
 ## Features
 
-- **Home:** your next chores, apartment progress, reminders and recent updates.
+- **Home:** icon cards with live details and direct buttons for Chores, Shopping, Receipts, Calendar, Apartment and Reminders. Filter and finish your chores below the shortcuts, or open the next recurring turn in the calendar.
+- **Reminders:** use the Home or Calendar bell to choose 8 am or 6 pm. Chore alerts
+  cover the day before, due day and overdue follow-ups, and open the relevant calendar date.
+  Phone alerts use the mobile app; the browser shows in-app reminders.
 - **Chores:** recurring plans with fair rotation or fixed owners, effort points, sick/away cover,
   comments, nudges and a 30-day scorecard. Optional AI chore-plan drafts (OpenAI key).
   See [docs/CHORE_WORKFLOW.md](docs/CHORE_WORKFLOW.md).

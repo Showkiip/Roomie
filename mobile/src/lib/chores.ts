@@ -30,9 +30,15 @@ export function choreStatus(chore: Chore, today: string) {
   return 'Upcoming';
 }
 
+export function choreFrequency(chore: Chore) {
+  if (!chore.repeat) return 'One time';
+  if (!chore.repeat.active) return 'Stopped';
+  return chore.repeat.intervalMonths ? 'Monthly' : chore.repeat.intervalDays === 14 ? 'Every 2 weeks' : chore.repeat.intervalDays === 7 ? 'Weekly' : 'Daily';
+}
+
 export function repeatLabel(chore: Chore) {
-  if (!chore.repeat?.active) return 'One time';
-  const frequency = chore.repeat.intervalMonths ? 'Monthly' : chore.repeat.intervalDays === 14 ? 'Every 2 weeks' : chore.repeat.intervalDays === 7 ? 'Weekly' : 'Daily';
+  const frequency = choreFrequency(chore);
+  if (!chore.repeat?.active) return frequency;
   return `${frequency}${chore.repeat.assignmentMode === 'fixed' ? ' · Fixed roommate' : chore.repeat.rotationMemberIds.length > 1 ? chore.repeat.assignmentMode === 'rotate' ? ' · Rotating turns' : ' · Together' : ''}`;
 }
 
