@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 const mobile = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const input = process.argv[2];
 if (!input) {
-  console.error('Usage: node scripts/build-test-apk.mjs https://YOUR-ROOMIE-DOMAIN/api');
+  console.error('Usage: node scripts/build-test-apk.mjs https://YOUR-ROOMIE-DOMAIN/api [--allow-offline-api]');
   process.exit(1);
 }
 const url = new URL(input);
@@ -17,8 +17,15 @@ if (url.protocol !== 'https:' || url.username || url.password || url.search || u
 }
 const apiUrl = url.href.replace(/\/+$/, '');
 console.log(`Checking public database health at ${apiUrl}/health/database`);
-const response = await fetch(`${apiUrl}/health/database`, { signal: AbortSignal.timeout(30000), redirect: 'error' });
-if (!response.ok || (await response.json()).status !== 'ok') throw Error('The public backend/database is not ready. Deploy it before building the APK.');
+let apiVerified = false;
+try {
+  const response = await fetch(`${apiUrl}/health/database`, { signal: AbortSignal.timeout(30000), redirect: 'error' });
+  apiVerified = response.ok && (await response.json()).status === 'ok';
+  if (!apiVerified) throw Error('The public backend/database is not ready.');
+} catch (error) {
+  if (!process.argv.includes('--allow-offline-api')) throw error;
+  console.warn('The selected API is unavailable. Building as requested; online features need that server restored.');
+}
 
 const env = { ...process.env, NODE_ENV: 'production', EXPO_NO_DOTENV: '1', EXPO_PUBLIC_API_URL: apiUrl };
 function run(command, args, cwd) {
@@ -39,6 +46,6 @@ const target = join(output, 'Roomie-test.apk');
 await cp(join(mobile, 'android/app/build/outputs/apk/release/app-release.apk'), target);
 const hash = createHash('sha256').update(await readFile(target)).digest('hex');
 await writeFile(join(output, 'Roomie-test.apk.sha256'), `${hash}  Roomie-test.apk\n`);
-await writeFile(join(output, 'build-info.json'), JSON.stringify({ apiUrl, builtAt: new Date().toISOString(), architectures: ['arm64-v8a', 'x86_64'], signing: 'Generated Android debug/test key', sha256: hash }, null, 2) + '\n');
+await writeFile(join(output, 'build-info.json'), JSON.stringify({ apiUrl, apiVerified, builtAt: new Date().toISOString(), architectures: ['arm64-v8a', 'x86_64'], signing: 'Generated Android debug/test key', sha256: hash }, null, 2) + '\n');
 console.log(`Standalone test APK: ${target}`);
 console.log('Uses the generated test signing key. No Metro or Expo Go is needed.');

@@ -112,15 +112,37 @@ and test create/join from a second browser/network before distributing the APK.
 
 ## Standalone internal-test APK
 
-Use the SDK/Java environment from [SETUP.md](../SETUP.md), then from `mobile/`:
+The 15 November 2026 rebuild is available locally at `build/apk/Roomie-test.apk`
+(29.8 MiB), with its checksum and build metadata alongside it. It contains the
+latest Home cards, saved chore schedules, day-before reminders and notification
+inbox, built with Expo SDK 58 / React Native 0.88.1 for ARM64 phones and x86_64
+emulators, Android 7.0 or newer. Signature, package alignment, bundled API address,
+notification permission and checksum checks passed. Physical-phone installation
+has not been checked for this rebuild.
+
+The user selected the existing `https://roomie.skarduadventures.com/api` endpoint.
+Its HTTPS health request failed during the build, so `build-info.json` records
+`apiVerified: false`. The APK is installable and matches the earlier test signing
+certificate, but login and shared data require that server to be restored. This
+local rebuild has not been uploaded to the existing website's APK download.
+
+Use Android Studio's Android SDK and Java runtime, then run from `mobile/`.
+On macOS, configure the tool paths first:
 
 ```sh
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export ANDROID_HOME="$HOME/Library/Android/sdk"
 node scripts/build-test-apk.mjs https://YOUR-ROOMIE-DOMAIN/api
 ```
 
 The script first verifies HTTPS database health. It uses the supplied API address
 without changing the mobile `.env`, forces a fresh embedded JavaScript bundle,
 and builds an Android release variant for ARM64 phones and x86_64 emulators.
+If you intentionally need an installer for a selected server that is currently
+offline, append `--allow-offline-api`. This keeps HTTPS enforcement in the app,
+prints a warning, and records `apiVerified: false` in `build-info.json`. The APK
+can be installed, but online features need that server restored. Normal builds
+still stop when the backend health check fails.
 Native configuration is generated when absent; after changing Expo plugins,
 run `npx expo prebuild --platform android --no-install` before building again.
 
