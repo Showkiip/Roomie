@@ -20,7 +20,8 @@ features. Exact acceptance against the original slides still requires their text
 | Chores as the primary household flow | Home / Chores | Filterable To do / Today / Overdue counters, compact task rows and one-tap completion |
 | Home navigation cards | Home | Six icon cards with live counts/details and direct section buttons; shopping priorities, receipt drafts, next repeat, roommates and saved reminder settings |
 | Chore calendar | Home calendar / Chores > Open calendar | Monthly assigned names, status colours, daily agenda with permitted one-tap completion, roommate filter, details and recurring previews |
-| Chore reminders | Home / Calendar bell | Saved 8 am / 6 pm preferences, before/due/overdue scheduling, dated calendar links, native phone alerts and browser in-app reminders |
+| Chore reminders | Home > Set reminders / Calendar bell | Saved 8 am / 6 pm preferences, before/due/overdue scheduling, dated calendar links, native phone alerts and opt-in browser alerts while open |
+| Notification inbox and delivery test | Home bell > Notifications | Own overdue/today/tomorrow chores, roommate nudges and pending receipt selections; opens the matching section; test alert, permission handling and duplicate suppression |
 | Automatic fair assignment and rotation | Chores > Add chores | All roommates initially selected; automatic first assignments, rotation per repeat |
 | Custom assignment/order and fixed ownership | Add chores > Assignment options; chore > Change schedule or roommates | Selected roster, order, rule, title and effort can be edited |
 | Saved chore schedules | Chores > All chores | Grouped by frequency, current names/status/next date, direct creator-only Change; completed routines stay visible |

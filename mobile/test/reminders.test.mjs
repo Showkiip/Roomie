@@ -75,6 +75,7 @@ test('notification destinations allow only Roomie screens and valid calendar dat
  }
  assert.equal(reminderDestination('/(tabs)/money'),'/(tabs)/receipts');
  assert.equal(reminderDestination('/(tabs)/chores'),'/(tabs)/chores');
+ assert.equal(reminderDestination('/notifications'),'/notifications');
  for(const route of ['https://example.com','/create','/calendar?date=bad',null])assert.equal(reminderDestination(route),null);
 });
 test('reminder clock times survive a daylight-saving boundary and recurring turns keep their dates',()=>{

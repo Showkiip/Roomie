@@ -25,8 +25,10 @@ cross-origin API configuration. The server applies migrations at startup, which
 avoids a paid pre-deploy job. Later pushes to `main` trigger deployment automatically.
 
 AI receipt scanning requires a server-side provider key configured separately in
-Render's environment. Manual entry remains available without one. Web reminders
-are in-app; phone notification delivery requires the mobile app.
+Render's environment. Manual entry remains available without one. The notification
+inbox works in the browser; browser alerts require permission and an open Roomie
+tab. Phone notifications scheduled beyond the current browser session require the
+mobile app. These are local device alerts; no background server-push service is configured.
 
 ## Costs and limits
 

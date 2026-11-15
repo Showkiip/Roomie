@@ -15,6 +15,7 @@ import { Chore, ChoreFeed, dueLabel, localDate, type Receipt } from '../../lib/h
 import { homeChores } from '../../lib/home';
 import type { ShoppingItem } from '../../lib/api';
 import { useReminders } from '../../context/reminders';
+import { notificationInbox } from '../../lib/notification-inbox';
 
 export default function Dashboard() {
   const { session, notice } = useSession();
@@ -46,6 +47,7 @@ export default function Dashboard() {
   const nextRepeat = resource.data?.upcoming?.[0];
   const reminderEnabled = reminders.preferences.chores || reminders.preferences.receipts;
   const reminderCategories = [reminders.preferences.chores ? 'Chores' : '', reminders.preferences.receipts ? 'Receipts' : ''].filter(Boolean).join(' & ');
+  const notificationCount = notificationInbox(reminders.feed, localDate()).length;
   const error = resource.error || membersError || pending.error || completion.error;
   const goToChores = () => router.navigate('/(tabs)/chores');
   const complete = async (chore: Chore) => {
@@ -56,7 +58,7 @@ export default function Dashboard() {
     setCompleting(undefined);
   };
   return <Screen tabs refreshing={resource.loading || shopping.loading || receipts.loading} onRefresh={() => { void refresh(); }}>
-    <Header title={`Hi, ${session.member.displayName.split(' ')[0]}`} apartment={session.apartment.name} right={<View style={[styles.row, { gap: 6 }]}><IconButton icon="calendar" label="Open chore calendar" onPress={() => router.push('/calendar')} /><IconButton icon="bell" label="Reminders" onPress={() => setForm('reminders')} /></View>} />
+    <Header title={`Hi, ${session.member.displayName.split(' ')[0]}`} apartment={session.apartment.name} right={<View style={[styles.row, { gap: 6 }]}><IconButton icon="calendar" label="Open chore calendar" onPress={() => router.push('/calendar')} /><View><IconButton icon="bell" label="Notifications" onPress={() => router.push('/notifications')} />{notificationCount ? <View pointerEvents="none" aria-hidden style={{ position: 'absolute', top: -4, right: -4, minWidth: 19, height: 19, paddingHorizontal: 4, borderRadius: 10, backgroundColor: '#C62828', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>{notificationCount > 99 ? '99+' : notificationCount}</Text></View> : null}</View></View>} />
     {notice ? <Text style={styles.notice}>{notice}</Text> : null}
     {error ? <View style={styles.card}><Text style={styles.error} accessibilityRole="alert">{error}</Text><Button title="Retry" secondary onPress={() => { void refresh(); }} /></View> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
@@ -80,7 +82,7 @@ export default function Dashboard() {
     {resource.data && !tasks.length ? <Text style={styles.muted}>{taskFilter === 'today' ? 'Nothing due today.' : taskFilter === 'overdue' ? 'No overdue chores.' : 'You’re all caught up.'}</Text> : null}
     <UpcomingChores turns={(resource.data?.upcoming ?? []).slice(0, 3)} members={members} selfId={session.member.id} />
     {overview.unassigned.length ? <><Text style={styles.section}>Anyone can help</Text>{overview.unassigned.slice(0, 2).map(chore => <HomeTask key={chore.id} chore={chore} onOpen={() => setSelected(chore.id)} onComplete={() => { void complete(chore); }} disabled={completion.busy || !!pending.entries.length} busy={completion.busy && completing === chore.id} />)}</> : null}
-    {form === 'chores' ? <AddChores members={members} onClose={() => setForm(null)} onSaved={() => resource.refresh()} /> : form === 'reminders' ? <Sheet title="Reminders" onClose={() => setForm(null)}><ReminderSettings /></Sheet> : null}
+    {form === 'chores' ? <AddChores members={members} onClose={() => setForm(null)} onSaved={() => resource.refresh()} /> : form === 'reminders' ? <Sheet title="Reminders" onClose={() => setForm(null)}><ReminderSettings onOpen={() => setForm(null)} /></Sheet> : null}
     {selectedChore ? <ChoreDetail chore={selectedChore} members={members} onClose={() => setSelected(undefined)} onSaved={() => resource.refresh()} /> : null}
   </Screen>;
 }

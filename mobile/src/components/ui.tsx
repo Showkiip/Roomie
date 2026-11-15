@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle, type TextInputProps, type TextInputInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from './icon';
 import type { Member } from '../lib/api';
 import { memberLabel } from '../lib/member-label';
+import { subscribeNotificationOpen } from '../lib/notification-events';
 
 export const colors = { primary: '#1A73E8', accent: '#4A90D9', navy: '#1A73E8', ink: '#202124', green: '#1A73E8', muted: '#5F6368', cream: '#F8F9FA', line: '#DDE5EE', lime: '#EAF2FC', peach: '#F1F5FB', lilac: '#F1F5FB', white: '#FFFFFF' };
 
@@ -134,6 +135,14 @@ export function MemberPicker({ members, selected, onSelect, disabled = false, mu
 
 export function Sheet({ title, children, onClose, onBack, busy = false }: { title: string; children: React.ReactNode; onClose: () => void; onBack?: () => void; busy?: boolean }) {
   const insets = useSafeAreaInsets();
+  const notificationTap = useRef(false);
+  useEffect(() => {
+    if (notificationTap.current && !busy) { notificationTap.current = false; Keyboard.dismiss(); onClose(); }
+    return subscribeNotificationOpen(() => {
+      if (busy) { notificationTap.current = true; return; }
+      Keyboard.dismiss(); onClose();
+    });
+  }, [busy, onClose]);
   return <Modal transparent animationType="slide" visible onRequestClose={() => { if (!busy) { Keyboard.dismiss(); (onBack ?? onClose)(); } }}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: '#00000055', justifyContent: 'flex-end' }}>
       <View style={{ backgroundColor: colors.cream, borderTopLeftRadius: 16, borderTopRightRadius: 16, maxHeight: '94%', width: '100%', maxWidth: 600, alignSelf: 'center', paddingTop: 12 }}>

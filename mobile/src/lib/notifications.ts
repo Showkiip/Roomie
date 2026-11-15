@@ -9,6 +9,7 @@ import {
 import { Platform } from 'react-native';
 import { eligibleReminders,type PlannedReminder,type ReminderRecord } from './reminder-plan';
 export const notificationsSupported=true;
+export const notificationPlatform='phone';
 setNotificationHandler({handleNotification:async()=>({shouldShowBanner:true,shouldShowList:true,shouldPlaySound:false,shouldSetBadge:false})});
 let queue: Promise<unknown>=Promise.resolve();
 function serial<T>(work:()=>Promise<T>):Promise<T>{const operation=queue.catch(()=>undefined).then(work);queue=operation;return operation;}
@@ -19,6 +20,14 @@ export async function allowNotifications(){
   const result=await requestPermissionsAsync({ios:{allowAlert:true,allowBadge:false,allowSound:false}});
   return result.granted || result.ios?.status===IosAuthorizationStatus.PROVISIONAL;
 }
+export async function sendTestNotification(memberId:string){
+  if(!(await allowNotifications()))throw new Error('Allow notifications in your phone settings, then try again.');
+  await scheduleNotificationAsync({
+    identifier:`roomie:${memberId}:test`,
+    content:{title:'Roomie notifications are ready',body:'Your chore and receipt alerts will appear here.',data:{roomie:true,memberId,key:'test',route:'/notifications'}},
+    trigger:{type:SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:5,channelId:'roomie-reminders'},
+  });
+}
 export async function syncNotifications(memberId:string,plans:PlannedReminder[],previous:ReminderRecord[]){
   return serial(async()=>{
     const permission=await getPermissionsAsync();
@@ -28,7 +37,7 @@ export async function syncNotifications(memberId:string,plans:PlannedReminder[],
     const desired=eligibleReminders(plans,previous,keys);
     const records=new Map(previous.map(record=>[record.key,record]));
     const desiredKeys=new Set(desired.map(p=>p.key));
-    for(const old of scheduled)if(old.content.data?.memberId!==memberId || !desiredKeys.has(String(old.content.data?.key)))await cancelScheduledNotificationAsync(old.identifier);
+    for(const old of scheduled)if(old.content.data?.memberId!==memberId || (old.content.data?.key!=='test' && !desiredKeys.has(String(old.content.data?.key))))await cancelScheduledNotificationAsync(old.identifier);
     for(const plan of desired){
       const signature=JSON.stringify({at:plan.at,title:plan.title,body:plan.body,route:plan.route,date:plan.date});
       const old=scheduled.find(n=>n.content.data?.memberId===memberId && n.content.data?.key===plan.key);

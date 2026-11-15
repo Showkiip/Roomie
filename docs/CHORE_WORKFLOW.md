@@ -161,8 +161,9 @@ new identity and does not transfer ownership.
 
 ## Reminders and sync
 
-Manual nudges appear in activity and the assignees’ Home, at most once per chore
-per 24 hours. Automatic reminders are opt-in under the bell in Home or Calendar. Choose 8 am or
+Manual nudges appear in activity and the assignees’ notification inbox, at most once per chore
+per 24 hours. Automatic reminders are opt-in under **Home > Set reminders**, the Calendar bell,
+or **Notifications > Reminder settings**. Choose 8 am or
 6 pm for alerts the day before, on the due date, and three daily overdue follow-ups,
 extended on later foreground syncs. Alerts use
 the actual assignment and saved future cycle. Tapping a chore notification opens
@@ -172,10 +173,25 @@ reminder plan on the next sync.
 Native notifications are local, not server push. Opening the app is needed to learn
 new roommate updates or cancel stale scheduled alerts. Active screens refresh on
 focus, pull-to-refresh and every 10 seconds. No background server-push service is
-configured. Browser reminders are in-app only: saved preferences, current due/overdue counts,
-and a reminder preview are available. The mobile app schedules phone notifications
-after permission is granted. Changing time or disabling reminders does not require
-a new permission prompt.
+configured. Supported desktop browsers can display opt-in notification alerts while
+Roomie remains open, including a background tab; browser timers may be delayed by
+the browser. Closing the tab stops browser scheduling. The notification inbox and
+reminder preview remain usable without notification permission. The mobile app
+schedules phone notifications after permission is granted. Changing time or
+disabling reminders does not require a new permission prompt.
+
+The Home bell opens **Notifications**: overdue, today and tomorrow chores,
+roommate nudges and receipt selections that need your attention. Opening a chore
+reminder goes to that date in Calendar; receipt reminders open Receipts. Completed
+chores and finalized receipts disappear after refresh. The Home badge counts these
+pending reminders, rather than unread message history.
+
+Use **Test notification** in reminder settings to check device/browser permission.
+Phone tests are scheduled five seconds later; browser tests display immediately.
+Tapping an alert closes an open sheet before showing the destination, deferring
+the sheet close if a save is still running. Physical-phone delivery should be
+checked with this button on the target device; automated checks cover planning,
+scheduling/cancellation, permission failures, click routing and the inbox.
 
 ## Upgrade and checks
 

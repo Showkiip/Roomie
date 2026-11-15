@@ -53,7 +53,7 @@ export default function Apartment() {
     <ActionCard title="Reminders" icon="bell" onPress={() => setReminders(true)} />
     <RecoverySettings />
     <Button title="Sign out" secondary onPress={() => setConfirmLogout(true)} />
-    {reminders ? <Sheet title="Reminders" onClose={() => setReminders(false)}><ReminderSettings /></Sheet> : null}
+    {reminders ? <Sheet title="Reminders" onClose={() => setReminders(false)}><ReminderSettings onOpen={() => setReminders(false)} /></Sheet> : null}
     {confirmLogout ? <Sheet title="Sign out?" busy={signingOut} onClose={() => setConfirmLogout(false)}>
       <Text style={styles.muted}>Save a recovery key to restore this profile later.</Text>
       {message ? <Text style={styles.error} accessibilityRole="alert">{message}</Text> : null}

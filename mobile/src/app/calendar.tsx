@@ -87,7 +87,7 @@ function ChoreCalendar({ initialDate, openDay }: { initialDate: string; openDay:
     {showDay && !selected && !showReminders ? <Sheet title={calendarDateLabel(selectedDate)} onClose={() => setShowDay(false)}>
     {agenda}
     </Sheet> : null}
-    {showReminders ? <Sheet title="Reminders" onClose={() => setShowReminders(false)}><ReminderSettings choresOnly /></Sheet> : null}
+    {showReminders ? <Sheet title="Reminders" onClose={() => setShowReminders(false)}><ReminderSettings choresOnly onOpen={() => setShowReminders(false)} /></Sheet> : null}
     {selected ? <ChoreDetail chore={selected} members={members} onClose={() => setSelectedKey(undefined)} onSaved={refresh} /> : null}
   </Screen>;
 }

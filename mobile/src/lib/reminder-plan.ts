@@ -6,12 +6,13 @@ export function validReminderDate(value: unknown): string | undefined {
   return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value ? value : undefined;
 }
 
-export function reminderDestination(route: unknown, date?: unknown): '/(tabs)/chores' | '/(tabs)/receipts' | { pathname: '/calendar'; params?: { date: string } } | null {
+export function reminderDestination(route: unknown, date?: unknown): '/notifications' | '/(tabs)/chores' | '/(tabs)/receipts' | { pathname: '/calendar'; params?: { date: string } } | null {
   if (route === '/calendar') {
     const day = validReminderDate(date);
     return day ? { pathname: '/calendar', params: { date: day } } : { pathname: '/calendar' };
   }
   if (route === '/(tabs)/chores') return '/(tabs)/chores';
+  if (route === '/notifications') return '/notifications';
   if (route === '/(tabs)/receipts' || route === '/(tabs)/money') return '/(tabs)/receipts';
   return null;
 }
