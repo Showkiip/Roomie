@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: roomie
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: npm ci --prefix backend --include=dev && npm ci --prefix mobile --include=dev && npm run build:web
+    startCommand: npm --prefix backend run start:production
+    healthCheckPath: /api/health/database
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: DATABASE_URL
+        sync: false

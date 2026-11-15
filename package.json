@@ -8,6 +8,7 @@
   "scripts": {
     "setup": "npm --prefix backend ci && npm --prefix mobile ci",
     "start": "node scripts/dev.mjs",
+    "build:web": "node scripts/build-web.mjs",
     "test": "npm --prefix backend test && npm --prefix mobile test",
     "seed": "npm --prefix backend run seed --"
   }

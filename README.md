@@ -70,6 +70,7 @@ Money writes use retry identifiers, so a retried request is never recorded twice
 - Same-Wi-Fi phone or emulator: [SETUP.md](SETUP.md#physical-phone-or-android-emulator).
 - Free iPhone/Android test with Expo Go against the hosted backend: [docs/FREE_IPHONE_TESTING.md](docs/FREE_IPHONE_TESTING.md).
 - Hostinger deployment and standalone APK: [docs/HOSTINGER_AND_APK.md](docs/HOSTINGER_AND_APK.md).
+- Free Render hosting with an external PostgreSQL database: [docs/FREE_HOSTING.md](docs/FREE_HOSTING.md).
 - iOS / TestFlight: [docs/IOS_TESTING.md](docs/IOS_TESTING.md).
 
 ## More docs
