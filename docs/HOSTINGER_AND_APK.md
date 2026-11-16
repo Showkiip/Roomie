@@ -55,60 +55,35 @@ through hPanel; do not replace an existing website or install a background Node
 daemon through shared-hosting SSH. Deploy from source rather than manually editing
 the managed `public_html`, `hbuilds` or `nodejs` output folders.
 
-### Current Home release (30 October 2026)
+### Current managed deployment (16 November 2026)
 
-The redesigned Home page is live from `home-20261030-160305`, staged at
-`/home/u556151449/roomie-deploy/releases/home-20261030-160305/app`.
-The existing managed build's `nodejs` symlink now points to this release.
-The source archive is `build/hostinger/roomie_20261030_160305.zip`
-(SHA-256 `1d32f34c5396a70c4eb7c6731596abcc87f12202933d19daf08109ee2786cce1`).
+The Roomie website was missing from the hosting account, so the APK could not
+reach its configured HTTPS API even though the existing Neon database was still
+available. The website has been restored on the existing Business plan, HTTPS is
+active, and the latest application is deployed through Hostinger's managed
+Node.js archive workflow. The existing database is reused; no database reset or
+local data import was performed. Existing email and verification DNS records
+were preserved.
 
-The backend source, migrations and dependency lockfile were byte-for-byte identical
-to the previous chore release. The final display refinement reuses installed `node_modules` through the earlier
-Home release `home-20261030-104905`, which points to the chore release. Retain
-all three release directories. Previous immutable web assets
-are retained for browser sessions opened before deployment. The existing Android
-APK download is preserved; this Home update did not rebuild that APK.
+Managed build: `01a1e3ca-59d2-71f8-9c62-00e51b4d8d18`, Node 22 / Express,
+source commit `d611a572e2b7a26f96cedc4796298137f416434a`, uploaded archive
+`roomie_20261116_live.zip` (generated locally as
+`build/hostinger/roomie-hostinger.zip` with `--include-test-apk`).
+This managed deployment supersedes the October SSH/Passenger releases. Use a new
+managed deployment for updates; the old symlink rollback instructions no longer
+apply to the restored website.
 
-Lint, TypeScript and all 27 mobile tests passed. Browser checks against an isolated
-local database covered personal counts, weekly boundaries, completion persistence,
-expense balance refresh, navigation, 320px/desktop layouts, empty states and failed
-request recovery. Live checks matched the exact Home bundle and HTML, confirmed
-healthy database access and API authentication, and verified the APK download.
+Live verification passed for HTTPS database health, apartment creation, joining
+with an invite code, two shared members, authenticated session restoration, and
+persistence in the existing PostgreSQL database. Temporary test records were
+removed. The public APK download returns HTTP 200 and matches the signed local
+APK's SHA-256. Calendar and notification routes also return the web app.
 
-To roll back this Home release, atomically replace the current build's `nodejs`
-symlink with one pointing to
-`/home/u556151449/roomie-deploy/releases/home-20261030-104905/app`, then restart
-only Roomie's existing Passenger runner. For a future managed hPanel deployment,
-use the 30 October archive above or a newer package; old source will undo this UI.
-
-### Previous chore release (29 October 2026)
-
-The chore update was published through the user's supplied SSH access after live
-publication was approved. Hostinger OAuth did not complete. The existing Passenger
-Node 22 runner remains in use; no background Node daemon was installed.
-
-The release is staged privately at
-`/home/u556151449/roomie-deploy/releases/chores-20261029-212616/app`.
-The current managed build's `nodejs` path points to that release. Its original app
-directory is retained alongside it as `nodejs.before-chores-20261029-212616` under
-`hbuilds/versions/01a1895d-e213-7102-b3cd-a184fa22707f/`. Original routing was restored.
-Existing environment configuration and the Android APK download were preserved.
-
-For the next hPanel deployment, upload the updated
-`build/hostinger/roomie_20261029_212616.zip` (or generate a newer package), rather
-than using the old uploaded source. A managed hPanel deployment replaces the SSH
-release. Prefer the managed source-upload/build workflow once account access is
-available. `.hostinger/site.json` records the target and current release.
-
-Rollback: verify that `hbuilds/current` still targets the build above and that its
-`nodejs` path is the release symlink, remove only that symlink, then rename the
-retained original app directory back to `nodejs` and restart only Roomie's Passenger
-runner. Keep the current source archive and release until rollback is no longer
-needed. Do not remove or replace the hosted database.
-
-Verify `https://YOUR-ROOMIE-DOMAIN/api/health/database` returns `{"status":"ok"}`
-and test create/join from a second browser/network before distributing the APK.
+The exact signed APK was installed in an isolated Android API 37 emulator.
+Creating an apartment, joining it as a second profile, displaying both roommates,
+and restoring the joined session after reopening all passed against the public
+API and live database. The temporary apartment, profiles, sessions and default
+shopping list were removed after testing. No physical-phone test was performed.
 
 ## Standalone internal-test APK
 
@@ -122,9 +97,10 @@ has not been checked for this rebuild.
 
 The user selected the existing `https://roomie.skarduadventures.com/api` endpoint.
 Its HTTPS health request failed during the build, so `build-info.json` records
-`apiVerified: false`. The APK is installable and matches the earlier test signing
-certificate, but login and shared data require that server to be restored. This
-local rebuild has not been uploaded to the existing website's APK download.
+`apiVerified: false`. This records the server's state at build time. The server
+was restored and live create/join verified on 16 November; the existing APK uses
+the same API URL and does not need rebuilding or reinstalling. The signed APK is
+now published at the public website's `/downloads/Roomie-test.apk` address.
 
 Use Android Studio's Android SDK and Java runtime, then run from `mobile/`.
 On macOS, configure the tool paths first:
@@ -181,21 +157,11 @@ flag to retain the download.
 Target: `https://roomie.skarduadventures.com`, with APK API URL
 `https://roomie.skarduadventures.com/api`.
 
-On 2026-10-19, the separate `roomie.skarduadventures.com` website was created on
-the existing Business plan, its DNS A record was added, and HTTPS was verified
-active. The Node 22/Express app now connects to the dedicated PostgreSQL database.
-Current managed deployment: `01a1544d-97be-720c-ab06-877c958cdd29`.
-`/api/health/database` returns HTTP 200 with `{"status":"ok"}`. Live checks passed
-for apartment create/join, shared membership, chore completion and comments,
-creator-only deletion, and restoration. Temporary test records were removed.
+The 16 November managed deployment and live verification are recorded above.
+The public APK download and its checksum are available without GitHub sign-in:
 
-`build/apk/Roomie-test.apk` is a signed internal-test release for ARM64 phones and
-x86_64 emulators, Android 7.0/API 24 or newer. Its embedded API URL, signature and
-checksum were verified. It does not require Metro. This build has not yet been
-installed on a physical test phone.
-The public APK download was fetched over HTTPS and its SHA-256 matched the local
-signed build. The checksum is also published at
-[/downloads/Roomie-test.apk.sha256](https://roomie.skarduadventures.com/downloads/Roomie-test.apk.sha256).
+- [Roomie-test.apk](https://roomie.skarduadventures.com/downloads/Roomie-test.apk)
+- [SHA-256 checksum](https://roomie.skarduadventures.com/downloads/Roomie-test.apk.sha256)
 
 AI receipt scanning is currently disabled because no provider key is configured
 on Hostinger. Manual receipt entry is available. Add server-side Gemini/OpenAI
