@@ -6,7 +6,19 @@ import { useSession } from '../context/session';
 import { useResource } from '../hooks/use-resource';
 import { Button, Header, Screen, styles } from './ui';
 
-export type ScannedReceipt = { items: { name: string; amountMinor: number }[]; totalMinor: number | null; currency: string; store?: string };
+export type ScannedReceipt = {
+  store?: string | null;
+  currency: string | null;
+  totalMinor: number | null;
+  items: {
+    name: string;
+    amountMinor: number;
+  }[];
+  discounts?: {
+    name: string;
+    amountMinor: number;
+  }[];
+};
 export function ReceiptScanner({ onRead, onClose, automatic = false, summary, onManual, initialSource = 'camera' }: { onRead: (result: ScannedReceipt) => void | Promise<void>; onClose: () => void; automatic?: boolean; summary?: string; onManual?: () => void; initialSource?: 'camera' | 'gallery' }) {
   const { request } = useSession();
   const capabilities = useResource<{ scanningEnabled: boolean; provider: string | null }>('/receipts/capabilities');

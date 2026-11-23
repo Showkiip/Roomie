@@ -147,6 +147,62 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     amount(items.reduce((sum, item) => sum + item.amountMinor, 0));
     return items;
   }
+  function allocateReceiptDiscount(items, discountTotal) {
+  if (discountTotal === 0) return items;
+
+  const subtotal = items.reduce(
+    (sum, item) => sum + item.amountMinor,
+    0
+  );
+
+  const total = subtotal - discountTotal;
+
+  if (total < items.length) {
+    fail(400, 'Discount is too large to preserve positive item prices.');
+  }
+
+  const allocations = items.map((item, index) => {
+    const numerator =
+      BigInt(item.amountMinor) * BigInt(discountTotal);
+
+    return {
+      index,
+      discount: Number(numerator / BigInt(subtotal)),
+      remainder: numerator % BigInt(subtotal)
+    };
+  });
+
+  let remaining = discountTotal - allocations.reduce(
+    (sum, item) => sum + item.discount,
+    0
+  );
+
+  const ranked = [...allocations].sort((a, b) => {
+    if (a.remainder === b.remainder) {
+      return a.index - b.index;
+    }
+
+    return a.remainder > b.remainder ? -1 : 1;
+  });
+
+  for (const allocation of ranked) {
+    if (remaining === 0) break;
+
+    allocation.discount++;
+    remaining--;
+  }
+
+  const adjustedItems = items.map((item, index) => ({
+    ...item,
+    amountMinor: item.amountMinor - allocations[index].discount
+  }));
+
+  if (adjustedItems.some(item => item.amountMinor < 1)) {
+    fail(400, 'A discounted item has a zero price. Review the receipt.');
+  }
+
+  return receiptItems(adjustedItems);
+}
   const scanningEnabled = () => receiptReader !== readHouseholdReceipt || !!receiptProvider();
   app.get('/receipts/capabilities', authenticate, (_req, res) => res.json({ scanningEnabled: scanningEnabled(), provider: receiptReader !== readHouseholdReceipt ? 'custom' : receiptProvider() }));
   // Save exact shares for the explicitly selected participants as one retry-safe
@@ -155,15 +211,81 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     const description=textField(req.body,'description','Receipt name',120);
     const paidBy=await member(client,req.session.apartment.id,req.body.paidBy);
     const ids=await participants(client,req.session.apartment.id,req.body.memberIds);
-    const items=receiptItems(req.body.items);
-    const total=items.reduce((sum,item)=>sum+item.amountMinor,0);
+    const items = receiptItems(req.body.items);
+
+const discounts = req.body.discounts ?? [];
+
+if (!Array.isArray(discounts) || discounts.length > 100) {
+  fail(400, 'Invalid receipt discounts.');
+}
+
+for (const discount of discounts) {
+  if (
+    !discount ||
+    typeof discount.name !== 'string' ||
+    !discount.name.trim() ||
+    discount.name.trim().length > 120 ||
+    !Number.isSafeInteger(discount.amountMinor) ||
+    discount.amountMinor < 1
+  ) {
+    fail(400, 'Invalid receipt discount.');
+  }
+}
+
+const subtotal = items.reduce(
+  (sum, item) => sum + item.amountMinor,
+  0
+);
+
+const discountTotal = discounts.reduce(
+  (sum, discount) => sum + discount.amountMinor,
+  0
+);
+
+const total = subtotal - discountTotal;
+
+if (
+  !Number.isSafeInteger(subtotal) ||
+  !Number.isSafeInteger(discountTotal) ||
+  !Number.isSafeInteger(total) ||
+  total < 1 ||
+  total > 100000000
+) {
+  fail(400, 'Invalid receipt total after discounts.');
+}
     if(req.body.automatic===true && req.body.printedTotalMinor==null)fail(400,'Automatic splitting needs a readable printed total. Review the receipt before saving.');
     if(req.body.printedTotalMinor != null && amount(req.body.printedTotalMinor)!==total)fail(400,'The items do not match the receipt total. Review the prices before saving.');
+    const adjustedItems = allocateReceiptDiscount(
+  items,
+  discountTotal
+);
+
+const adjustedTotal = adjustedItems.reduce(
+  (sum, item) => sum + item.amountMinor,
+  0
+);
+
+if (adjustedTotal !== total) {
+  fail(400, 'Discount allocation does not match receipt total.');
+}
     const shares=equalShares(total,ids);
     const expenseId=await addExpense(client,req,description,total,paidBy,shares);
     const receiptId=randomUUID();
     await client.query('INSERT INTO receipts (id,apartment_id,description,paid_by,created_by,expense_id) VALUES ($1,$2,$3,$4,$5,$6)',[receiptId,req.session.apartment.id,description,paidBy,req.session.member.id,expenseId]);
-    for(let index=0;index<items.length;index++)await client.query('INSERT INTO receipt_items (id,receipt_id,name,amount_minor,position) VALUES ($1,$2,$3,$4,$5)',[randomUUID(),receiptId,items[index].name,items[index].amountMinor,index]);
+for (let index = 0; index < adjustedItems.length; index++) {
+  await client.query(
+    `INSERT INTO receipt_items
+      (id, receipt_id, name, amount_minor, position)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [
+      randomUUID(),
+      receiptId,
+      adjustedItems[index].name,
+      adjustedItems[index].amountMinor,
+      index
+    ]
+  );
+}
     return {expenseId,receiptId,totalMinor:total,shares};
   }));
   app.post('/receipts/scan', authenticate, rateLimiter(10, 10 * 60 * 1000), async (req, res) => {
@@ -174,10 +296,26 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     try { result = await receiptReader(image, req.session.apartment.currency); }
     catch { fail(502, 'The receipt could not be read. Try a clearer photo or enter items manually.'); }
     const items = receiptItems(result.items);
+    const rawDiscounts = result.discounts ?? [];
+
+if (!Array.isArray(rawDiscounts) || rawDiscounts.length > 100) {
+  fail(400, 'Invalid receipt discounts.');
+}
+
+const discounts = rawDiscounts.map(discount => ({
+  name: textField(discount, 'name', 'Discount name', 120),
+  amountMinor: amount(discount.amountMinor)
+}));
     if (result.currency && result.currency !== req.session.apartment.currency) fail(400, `This receipt is in ${result.currency}. Your apartment uses ${req.session.apartment.currency}; enter converted prices manually.`);
     const totalMinor = result.totalMinor == null ? null : amount(result.totalMinor);
     const store = typeof result.store === 'string' ? result.store.trim().slice(0, 120) : '';
-    res.json({ items, totalMinor, currency: req.session.apartment.currency, ...(store ? { store } : {}) });
+    res.json({
+  items,
+  discounts,
+  totalMinor,
+  currency: req.session.apartment.currency,
+  ...(store ? { store } : {})
+});
   });
   app.get('/receipts', authenticate, async (req, res) => {
     const { rows } = await pool.query(`SELECT r.id,r.description,r.paid_by AS "paidBy",r.created_by AS "createdBy",r.expense_id AS "expenseId",r.created_at AS "createdAt",

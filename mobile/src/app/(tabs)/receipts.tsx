@@ -38,8 +38,14 @@ export default function Receipts() {
   const name = (id: string) => id === me ? 'You' : memberLabel(members, id);
   const balance = money.data?.balances.find(item => item.memberId === me)?.balanceMinor;
   const history = money.data?.expenses.filter(expense => expense.receiptItems?.length) ?? [];
-  const activeReceipt = receipts.data?.receipts.find(receipt => receipt.id === selected);
-  const transfers = money.data?.transfers.filter(item => item.fromMember === me || item.toMember === me) ?? [];
+  const receiptList = receipts.data?.receipts ?? [];
+  const activeReceipt = receiptList.find(
+    receipt => receipt.id === selected && Array.isArray(receipt.items)
+  );
+
+  const transfers = money.data?.transfers.filter(
+    item => item.fromMember === me || item.toMember === me
+  ) ?? [];
   const disabled = !members.length || !!pending.entries.length;
   const error = money.error || receipts.error || capabilities.error || membersError || pending.error;
   const loading = money.loading || receipts.loading;
@@ -56,12 +62,105 @@ export default function Receipts() {
     <View style={styles.card}>
       <Button title="Split by individual items" secondary disabled={disabled} onPress={() => setForm('items')} />
     </View>
-    {receipts.data?.receipts.length ? <View style={styles.card}><Text style={styles.section}>Waiting for item selections</Text>{receipts.data.receipts.map(receipt => <Pressable key={receipt.id} accessibilityRole="button" accessibilityLabel={`Open receipt ${receipt.description}`} onPress={() => setSelected(receipt.id)} style={[styles.row, { minHeight: 60 }]}><View style={styles.fill}><Text style={styles.label}>{receipt.description}</Text><Text style={styles.muted}>{receipt.items.length} items · Paid by {name(receipt.paidBy)}</Text></View><Text style={styles.label}>{fmt(receipt.items.reduce((sum, item) => sum + item.amountMinor, 0))}</Text><Icon name="arrow" size={18} /></Pressable>)}</View> : null}
+    {receiptList.length ? (
+      <View style={styles.card}>
+        <Text style={styles.section}>Waiting for item selections</Text>
+
+        {receiptList.map(receipt => (
+          <Pressable
+            key={receipt.id}
+            accessibilityRole="button"
+            accessibilityLabel={`Open receipt ${receipt.description}`}
+            disabled={!Array.isArray(receipt.items)}
+            onPress={() => setSelected(receipt.id)}
+            style={[styles.row, { minHeight: 60 }]}
+          >
+            <View style={styles.fill}>
+              <Text style={styles.label}>{receipt.description}</Text>
+
+              <Text style={styles.muted}>
+                {Array.isArray(receipt.items)
+                  ? `${receipt.items.length} items · Paid by ${name(receipt.paidBy)}`
+                  : 'Receipt items unavailable · Refresh to retry'}
+              </Text>
+            </View>
+
+            <Text style={styles.label}>
+              {Array.isArray(receipt.items)
+                ? fmt(receipt.items.reduce((sum, item) => sum + item.amountMinor, 0))
+                : '—'}
+            </Text>
+
+            <Icon name="arrow" size={18} />
+          </Pressable>
+        ))}
+      </View>
+    ) : null}
+
     <View style={styles.card}>
-      <View style={styles.row}><Text style={[styles.section, styles.fill]}>Your shared balance</Text></View>
-      {balance === undefined ? <Text style={styles.muted}>{money.error ? 'Balance could not be loaded.' : 'Loading balance…'}</Text> : <><Text style={styles.number}>{fmt(Math.abs(balance))}</Text><Text style={styles.muted}>{balance < 0 ? 'You owe the household' : balance > 0 ? 'The household owes you' : 'All settled up'}</Text></>}
-      {transfers.map(item => <View key={`${item.fromMember}-${item.toMember}`} style={{ gap: 10 }}><View style={styles.row}><Avatar name={name(item.fromMember === me ? item.toMember : item.fromMember)} id={item.fromMember === me ? item.toMember : item.fromMember} size={30} /><Text style={[styles.label, styles.fill]}>{item.fromMember === me ? `You owe ${name(item.toMember)}` : `${name(item.fromMember)} owes you`}</Text><Text style={styles.label}>{fmt(item.amountMinor)}</Text></View>{item.fromMember === me ? <Button title={`Record payment to ${name(item.toMember)}`} secondary disabled={!!pending.entries.length} onPress={() => setTransfer(item)} /> : null}</View>)}
-      <Text style={styles.muted}>Record payments after paying your roommate.</Text>
+      <View style={styles.row}>
+        <Text style={[styles.section, styles.fill]}>
+          Your shared balance
+        </Text>
+      </View>
+
+      {balance === undefined ? (
+        <Text style={styles.muted}>
+          {money.error ? 'Balance could not be loaded.' : 'Loading balance…'}
+        </Text>
+      ) : (
+        <>
+          <Text style={styles.number}>
+            {fmt(Math.abs(balance))}
+          </Text>
+
+          <Text style={styles.muted}>
+            {balance < 0
+              ? 'You owe the household'
+              : balance > 0
+                ? 'The household owes you'
+                : 'All settled up'}
+          </Text>
+        </>
+      )}
+
+      {transfers.map(item => (
+        <View
+          key={`${item.fromMember}-${item.toMember}`}
+          style={{ gap: 10 }}
+        >
+          <View style={styles.row}>
+            <Avatar
+              name={name(item.fromMember === me ? item.toMember : item.fromMember)}
+              id={item.fromMember === me ? item.toMember : item.fromMember}
+              size={30}
+            />
+
+            <Text style={[styles.label, styles.fill]}>
+              {item.fromMember === me
+                ? `You owe ${name(item.toMember)}`
+                : `${name(item.fromMember)} owes you`}
+            </Text>
+
+            <Text style={styles.label}>
+              {fmt(item.amountMinor)}
+            </Text>
+          </View>
+
+          {item.fromMember === me ? (
+            <Button
+              title={`Record payment to ${name(item.toMember)}`}
+              secondary
+              disabled={!!pending.entries.length}
+              onPress={() => setTransfer(item)}
+            />
+          ) : null}
+        </View>
+      ))}
+
+      <Text style={styles.muted}>
+        Record payments after paying your roommate.
+      </Text>
     </View>
     <Text accessibilityRole="header" style={styles.section}>Saved receipts</Text>
     {loading && !money.data ? <ActivityIndicator color={colors.primary} /> : null}
@@ -69,7 +168,7 @@ export default function Receipts() {
       <View style={styles.row}><View style={styles.fill}><Text style={[styles.label, expense.voidedAt && { textDecorationLine: 'line-through' }]}>{expense.description}</Text><Text style={styles.muted}>{new Date(expense.createdAt).toLocaleDateString('en-GB')} · Paid by {name(expense.paidBy)}</Text></View><Text style={styles.label}>{fmt(expense.totalMinor)}</Text><Icon name="arrow" size={16} /></View>
       <Text style={styles.muted}>{expense.voidedAt ? `Undone · ${expense.correctionReason}` : `Your share: ${fmt(expense.shares.find(share => share.memberId === me)?.amountMinor ?? 0)}`}</Text>
     </Pressable>)}
-    {money.data && !history.length ? <View style={styles.card}><Empty icon="receipt" title="No receipts yet"  /></View> : null}
+    {money.data && !history.length ? <View style={styles.card}><Empty icon="receipt" title="No receipts yet" /></View> : null}
     {money.data?.settlements.length ? <View style={styles.card}><Text style={styles.section}>Recorded payments</Text>{money.data.settlements.filter(payment => payment.fromMember === me || payment.toMember === me).map(payment => <View key={payment.id} style={{ gap: 8 }}><Text style={styles.label}>{name(payment.fromMember)} → {name(payment.toMember)} · {fmt(payment.amountMinor)}</Text>{payment.voidedAt ? <Text style={styles.muted}>Undone · {payment.correctionReason}</Text> : payment.fromMember === me ? <Button title={`Undo payment to ${name(payment.toMember)}`} secondary disabled={!!pending.entries.length} onPress={() => setCorrection({ path: `/settlements/${payment.id}/void`, title: `Payment to ${name(payment.toMember)}`, amount: fmt(payment.amountMinor), kind: 'payment' })} /> : null}</View>)}</View> : null}
     {form === 'smart' ? <ReceiptSplitForm members={members} onClose={() => setForm(null)} onSaved={refresh} /> : form === 'items' ? <ReceiptForm members={members} scanningEnabled={capabilities.data?.scanningEnabled ?? false} onClose={() => setForm(null)} onSaved={refresh} /> : null}
     {activeReceipt ? <ReceiptDetail receipt={activeReceipt} members={members} onClose={() => setSelected(undefined)} onRefresh={() => receipts.refresh()} onSaved={refresh} /> : null}
