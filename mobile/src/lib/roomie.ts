@@ -134,7 +134,8 @@ export function discountedItems<T extends { amountMinor: number }>(items: T[], d
   return result.some(item => item.amountMinor < 1) ? null : result;
 }
 
-export type ChoreListItem = { id: string; title: string; createdBy: string; assigned: boolean; weekday: number | null };
+export type ChoreListItem = { id: string; title: string; createdBy: string; assigned: boolean; weekday: number | null; repeat?: ChoreRepeat };
+export type ChoreRepeat = 'daily' | 'weekly' | 'fortnightly' | 'monthly';
 export type Snapshot = { currency: string; members: Member[]; chores: Chore[]; choreList: ChoreListItem[]; items: ShoppingItem[]; money: Money; receipts: Receipt[] };
 
 // What roommates did between two refreshes, oldest kind first. The last line is shown as a toast.

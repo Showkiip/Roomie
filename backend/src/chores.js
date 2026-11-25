@@ -449,7 +449,7 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
   });
   // A chore counts as assigned while it repeats, or while a one-off turn is still open.
   app.get('/chore-list', authenticate, async (req, res) => {
-    const { rows } = await pool.query(`SELECT l.id,l.title,l.created_by AS "createdBy",l.weekday,
+    const { rows } = await pool.query(`SELECT l.id,l.title,l.created_by AS "createdBy",l.weekday,l.repeat,
       EXISTS (SELECT 1 FROM chore_series s WHERE s.apartment_id=l.apartment_id AND s.active AND lower(s.title)=lower(l.title))
       OR EXISTS (SELECT 1 FROM chores c WHERE c.apartment_id=l.apartment_id AND c.series_id IS NULL AND NOT c.completed AND c.deleted_at IS NULL AND lower(c.title)=lower(l.title)) AS assigned
       FROM chore_list_items l WHERE l.apartment_id=$1 ORDER BY l.created_at,l.id`, [req.session.apartment.id]);
@@ -460,21 +460,30 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
     if (!Number.isInteger(value) || value < 0 || value > 6) fail(400, 'Choose a day from Monday to Sunday.');
     return value;
   };
+  const repeatField = value => {
+    if (!['daily', 'weekly', 'fortnightly', 'monthly'].includes(value)) fail(400, 'Choose daily, weekly, every 2 weeks or monthly.');
+    return value;
+  };
   app.post('/chore-list', authenticate, async (req, res) => {
     const title = textField(req.body, 'title', 'Chore name', 120);
     const weekday = weekdayField(req.body.weekday);
+    const repeat = repeatField(req.body.repeat ?? 'weekly');
     const item = await transaction(pool, async client => {
       await client.query('SELECT id FROM apartments WHERE id=$1 FOR UPDATE', [req.session.apartment.id]);
       if ((await client.query('SELECT 1 FROM chore_list_items WHERE apartment_id=$1 AND lower(title)=lower($2)', [req.session.apartment.id, title])).rowCount) fail(409, `"${title}" is already on the chore list.`);
-      const { rows: [row] } = await client.query('INSERT INTO chore_list_items (id,apartment_id,title,created_by,weekday) VALUES ($1,$2,$3,$4,$5) RETURNING id,title,created_by AS "createdBy",weekday', [randomUUID(), req.session.apartment.id, title, req.session.member.id, weekday]);
+      const { rows: [row] } = await client.query('INSERT INTO chore_list_items (id,apartment_id,title,created_by,weekday,repeat) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,title,created_by AS "createdBy",weekday,repeat', [randomUUID(), req.session.apartment.id, title, req.session.member.id, weekday, repeat]);
       return { ...row, assigned: false };
     });
     res.status(201).json({ item });
   });
-  // Changing the day applies the next time chores are assigned.
+  // Changing the day or how often applies the next time chores are assigned. Fields left out stay as they are.
   app.patch('/chore-list/:id', authenticate, async (req, res) => {
-    const weekday = weekdayField(req.body?.weekday);
-    const { rowCount } = await pool.query('UPDATE chore_list_items SET weekday=$1 WHERE id=$2 AND apartment_id=$3', [weekday, uuid(req.params.id), req.session.apartment.id]);
+    const body = req.body ?? {};
+    const weekday = 'weekday' in body ? weekdayField(body.weekday) : undefined;
+    const repeat = body.repeat === undefined ? undefined : repeatField(body.repeat);
+    if (weekday === undefined && repeat === undefined) fail(400, 'Choose a day or how often.');
+    const { rowCount } = await pool.query(`UPDATE chore_list_items SET weekday=CASE WHEN $1 THEN $2::smallint ELSE weekday END, repeat=COALESCE($3,repeat)
+      WHERE id=$4 AND apartment_id=$5`, [weekday !== undefined, weekday ?? null, repeat ?? null, uuid(req.params.id), req.session.apartment.id]);
     if (!rowCount) fail(404, 'This chore is no longer on the list.');
     res.json({ saved: true });
   });
@@ -487,6 +496,17 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
       await removeChoreTitle(client, req, item.title);
     });
     res.status(204).end();
+  });
+  // Clears the chore chart: stops every repeat and removes open turns. Finished turns and the list stay.
+  app.post('/chores/clear', authenticate, async (req, res) => {
+    const removed = await transaction(pool, async client => {
+      const apartmentId = req.session.apartment.id;
+      await client.query('SELECT id FROM apartments WHERE id=$1 FOR UPDATE', [apartmentId]);
+      await client.query('UPDATE chore_series SET active=false,version=version+1 WHERE apartment_id=$1 AND active', [apartmentId]);
+      const { rowCount } = await client.query('UPDATE chores SET deleted_at=now(),version=version+1 WHERE apartment_id=$1 AND deleted_at IS NULL AND NOT completed', [apartmentId]);
+      return rowCount;
+    });
+    res.json({ removed });
   });
   app.post('/chores/remove', authenticate, async (req, res) => {
     const title = textField(req.body, 'title', 'Chore name', 120);

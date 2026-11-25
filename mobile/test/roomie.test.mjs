@@ -95,3 +95,20 @@ test('lays out the week like a paper chore chart', async () => {
   const chore = (id, dueDate, completed = false) => ({ id, title: id, dueDate, completed, deletedAt: null });
   assert.deepEqual(leftOver([chore('b', '2026-11-20'), chore('a', '2026-11-19'), chore('c', '2026-11-20', true), chore('d', '2026-11-24')], week[0]).map(c => c.id), ['a', 'b']);
 });
+
+test('spreads chores over the week with sensible repeats', async () => {
+  const { quietestDay, spreadDays, suggestedRepeat } = await import('../src/lib/chore-view.ts');
+  assert.equal(suggestedRepeat('Take out trash'), 'weekly');
+  assert.equal(suggestedRepeat('Clean toilet'), 'weekly');
+  assert.equal(suggestedRepeat('Mop floor'), 'fortnightly');
+  assert.equal(suggestedRepeat('Vacuum floors'), 'fortnightly');
+  assert.equal(suggestedRepeat('Clean fridge'), 'monthly');
+  assert.equal(suggestedRepeat('Wash dishes'), 'daily');
+  const item = (id, weekday, repeat = 'weekly') => ({ id, title: id, weekday, repeat });
+  // Wednesday (2) is today; it is busy, so Thursday is quietest.
+  assert.equal(quietestDay([item('a', 2), item('b', 0)], 2), 3);
+  assert.equal(quietestDay([], 2), 2);
+  assert.equal(quietestDay([item('a', 2, 'daily')], 2), 2);
+  const all = [item('c', 2), item('a', 2), item('b', 2), item('d', 2, 'daily')];
+  assert.deepEqual(spreadDays(all), [{ id: 'a', weekday: 0 }, { id: 'c', weekday: 4 }]);
+});

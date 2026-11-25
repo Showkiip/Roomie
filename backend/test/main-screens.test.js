@@ -169,6 +169,30 @@ describe('main screen actions', { concurrency: false }, () => {
     assert.equal((await set(4, outsider.token)).status, 404);
     assert.equal((await set(4, kim.token)).status, 200);
     assert.equal((await request('/chore-list')).body.items.find(i => i.id === item.id).weekday, 4);
+    assert.equal(item.repeat, 'weekly');
+    assert.equal((await request(`/chore-list/${item.id}`, { method: 'PATCH', body: { repeat: 'yearly' } })).status, 400);
+    assert.equal((await request(`/chore-list/${item.id}`, { method: 'PATCH', body: { repeat: 'fortnightly' } })).status, 200);
+    const saved = (await request('/chore-list')).body.items.find(i => i.id === item.id);
+    assert.deepEqual([saved.weekday, saved.repeat], [4, 'fortnightly']);
+    assert.equal((await request('/chore-list', { method: 'POST', body: { title: 'Windows', repeat: 'monthly' } })).body.item.repeat, 'monthly');
+    assert.equal((await request(`/chore-list/${item.id}`, { method: 'PATCH', body: {} })).status, 400);
+  });
+  it('clears the whole chore chart but keeps the list and finished turns', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const ids = [sam, kim, lee].map(s => s.member.id);
+    await post('/chores/plan', { replace: true, tasks: [{ title: 'Dust', assignedMemberIds: ids, assignmentMode: 'rotate', dueDate: day, intervalDays: 7, intervalMonths: 0 }] });
+    const [dust] = (await request('/chores')).body.chores.filter(c => c.title === 'Dust');
+    await request(`/chores/${dust.id}`, { method: 'PATCH', body: { completed: true } });
+    await post('/chores', { title: 'Fix lamp', assignedTo: kim.member.id });
+    const listBefore = (await request('/chore-list')).body.items.length;
+    assert.equal((await request('/chores/clear', { method: 'POST', token: outsider.token })).body.removed, 0);
+    const cleared = await request('/chores/clear', { method: 'POST', token: kim.token });
+    assert.equal(cleared.status, 200);
+    const left = (await request('/chores')).body;
+    assert.deepEqual(left.chores.filter(c => !c.completed), []);
+    assert.ok(left.chores.some(c => c.id === dust.id && c.completed));
+    assert.deepEqual(left.upcoming, []);
+    assert.equal((await request('/chore-list')).body.items.length, listBefore);
   });
 });
 
