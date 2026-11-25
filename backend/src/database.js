@@ -30,7 +30,10 @@ async function startEmbedded() {
 }
 
 export async function createPool(options = {}) {
-  return new pg.Pool({ connectionString: await databaseUrl(), ...options });
+  const connectionString = await databaseUrl();
+  // The embedded engine is a single database session. Several connections would
+  // interleave their transactions, so concurrent requests wait for one connection.
+  return new pg.Pool({ connectionString, ...options, ...(embedded ? { max: 1 } : {}) });
 }
 
 export async function closeDatabase(pool) {

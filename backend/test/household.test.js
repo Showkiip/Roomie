@@ -49,7 +49,7 @@ describe('household features with PostgreSQL', { concurrency: false }, () => {
   it('supports short invitations, legacy codes and a single apartment currency', async () => {
     assert.equal(david.apartment.inviteCode.length, 6);
     assert.equal(david.apartment.currency, 'EUR');
-    assert.equal((await post('/apartments', { apartmentName: 'Bad', displayName: 'Bad', currency: 'USD' })).status, 400);
+    assert.equal((await post('/apartments', { apartmentName: 'Bad', displayName: 'Bad', currency: 'GBP' })).status, 400);
     await pool.query("UPDATE apartments SET invite_code='ABC123DEF456' WHERE id=$1", [outsider.apartment.id]);
     assert.equal((await post('/apartments/join', { inviteCode: ' abc123def456 ', displayName: 'Legacy' })).status, 201);
   });

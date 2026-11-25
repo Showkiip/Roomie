@@ -10,7 +10,7 @@ export type Share = { memberId: string; amountMinor: number };
 export type Correction = { voidedAt: string | null; correctionReason: string | null };
 export type Expense = Correction & { id: string; description: string; totalMinor: number; paidBy: string; createdBy: string; shares: Share[]; receiptItems?: {name:string;amountMinor:number}[]; createdAt: string };
 export type Transfer = { fromMember: string; toMember: string; amountMinor: number };
-export type Fund = { id: string; title: string; targetMinor: number; contributedMinor: number; createdBy: string; entries: (Correction & { id: string; memberId: string; amountMinor: number })[] };
+export type Fund = { id: string; title: string; targetMinor: number; contributedMinor: number; createdBy: string; closedAt?: string | null; entries: (Correction & { id: string; memberId: string; amountMinor: number })[] };
 export type Money = { balances: { memberId: string; displayName: string; balanceMinor: number }[]; transfers: Transfer[]; expenses: Expense[]; contributions: Fund[]; settlements: (Correction & Transfer & { id: string; createdAt: string })[] };
 export type ReminderFeed = { chores: { key: string; title: string; dueDate: string }[]; receipts: { id: string; description: string; createdAt: string }[]; nudges?: ChoreActivity[] };
 export type ReceiptItem = { id: string; name: string; amountMinor: number; memberIds: string[] };
@@ -24,7 +24,7 @@ export function parseAmount(value: string): number | null {
   return amount > 0 && amount <= 100000000 ? amount : null;
 }
 export function formatMoney(minor: number, currency: string) {
-  return new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(minor / 100);
+  return new Intl.NumberFormat(currency === 'USD' ? 'en-US' : 'en-IE', { style: 'currency', currency }).format(minor / 100);
 }
 export function requestId() {
   // A retry identifier, not an authentication token.

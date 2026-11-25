@@ -79,7 +79,7 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
         COALESCE((SELECT json_agg(json_build_object('name',i.name,'amountMinor',i.amount_minor) ORDER BY i.position)
           FROM receipts r JOIN receipt_items i ON i.receipt_id=r.id WHERE r.expense_id=e.id),'[]') AS "receiptItems"
         FROM expenses e WHERE apartment_id=$1 ORDER BY created_at DESC LIMIT 100`, [apartmentId]);
-      const funds = await client.query(`SELECT c.id,c.title,c.target_minor AS "targetMinor", c.created_by AS "createdBy",
+      const funds = await client.query(`SELECT c.id,c.title,c.target_minor AS "targetMinor", c.created_by AS "createdBy", c.closed_at AS "closedAt",
         COALESCE((SELECT sum(amount_minor) FROM contribution_entries WHERE contribution_id=c.id AND voided_at IS NULL),0)::bigint AS contributed,
         COALESCE((SELECT json_agg(json_build_object('id',e.id,'memberId',e.member_id,'amountMinor',e.amount_minor,'voidedAt',e.voided_at,'correctionReason',e.correction_reason) ORDER BY e.created_at) FROM contribution_entries e WHERE e.contribution_id=c.id),'[]') AS entries
         FROM contributions c WHERE apartment_id=$1 ORDER BY created_at DESC`, [apartmentId]);
@@ -104,8 +104,11 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     return { expenseId: await addExpense(client, req, description, totalMinor, paidBy, shares) };
   }));
   app.post('/settlements', authenticate, async (req, res) => financial(req, res, async client => {
-    const fromMember = req.session.member.id;
+    // Either the payer records a payment, or the roommate receiving it confirms it.
+    const me = req.session.member.id;
+    const fromMember = req.body.fromMember === undefined ? me : await member(client, req.session.apartment.id, req.body.fromMember);
     const toMember = await member(client, req.session.apartment.id, req.body.toMember);
+    if (fromMember !== me && toMember !== me) fail(403, 'You can only record payments you made or received.');
     const amountMinor = amount(req.body.amountMinor);
     const transfers = balanceTransfers(await balances(client, req.session.apartment.id));
     const debt = transfers.find(t => t.fromMember === fromMember && t.toMember === toMember);
@@ -119,9 +122,30 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
     await client.query('INSERT INTO contributions (id,apartment_id,title,target_minor,created_by) VALUES ($1,$2,$3,$4,$5)', [id, req.session.apartment.id, textField(req.body, 'title', 'Fund name', 120), amount(req.body.targetMinor), req.session.member.id]);
     return { contributionId: id };
   }));
+  async function openFund(client, req) {
+    const { rows: [fund] } = await client.query('SELECT * FROM contributions WHERE id=$1 AND apartment_id=$2 FOR UPDATE', [uuid(req.params.id), req.session.apartment.id]);
+    if (!fund) fail(404, 'This shared fund is no longer available.');
+    if (fund.closed_at) fail(409, 'This shared fund has ended.');
+    return fund;
+  }
+  // Any roommate can adjust the goal or end a collection; contributions stay recorded.
+  app.patch('/contributions/:id', authenticate, async (req, res) => {
+    const targetMinor = amount(req.body?.targetMinor);
+    await transaction(pool, async client => {
+      const fund = await openFund(client, req);
+      await client.query('UPDATE contributions SET target_minor=$1 WHERE id=$2', [targetMinor, fund.id]);
+    });
+    res.json({ saved: true });
+  });
+  app.post('/contributions/:id/close', authenticate, async (req, res) => {
+    await transaction(pool, async client => {
+      const fund = await openFund(client, req);
+      await client.query('UPDATE contributions SET closed_at=now() WHERE id=$1', [fund.id]);
+    });
+    res.json({ saved: true });
+  });
   app.post('/contributions/:id/entries', authenticate, async (req, res) => financial(req, res, async client => {
-    const fundId = uuid(req.params.id);
-    if (!(await client.query('SELECT 1 FROM contributions WHERE id=$1 AND apartment_id=$2', [fundId, req.session.apartment.id])).rowCount) fail(404, 'This shared fund is no longer available.');
+    const fundId = (await openFund(client, req)).id;
     const id = randomUUID();
     await client.query('INSERT INTO contribution_entries (id,contribution_id,member_id,amount_minor) VALUES ($1,$2,$3,$4)', [id, fundId, req.session.member.id, amount(req.body.amountMinor)]);
     return { entryId: id };

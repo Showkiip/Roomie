@@ -42,6 +42,15 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
   }
   const resultChore = async (client, id) => ({ chore: choreFrom((await client.query(`${choreSelect} WHERE c.id=$1`,[id])).rows[0]) });
   const pointsValue=value=>{if(!Number.isInteger(value) || value<1 || value>10)fail(400,'Choose effort points from 1 to 10.');return value;};
+  // from: keep open turns due before this date (a new rotation starting then replaces the rest).
+  async function removeChoreTitle(client, req, title, from = null) {
+    const apartmentId = req.session.apartment.id;
+    const { rows: series } = await client.query('UPDATE chore_series SET active=false,version=version+1 WHERE apartment_id=$1 AND active AND lower(title)=lower($2) RETURNING id', [apartmentId, title]);
+    const { rows: turns } = await client.query(`UPDATE chores SET deleted_at=now(),version=version+1 WHERE apartment_id=$1 AND deleted_at IS NULL AND NOT completed
+      AND (lower(title)=lower($2) OR series_id=ANY($3::uuid[])) AND ($4::date IS NULL OR due_date IS NULL OR due_date >= $4::date) RETURNING id`, [apartmentId, title, series.map(s => s.id), from]);
+    for (const turn of turns) await activity(client, req, turn.id, 'deleted');
+    return turns.length + series.length;
+  }
   async function rosterPreview(client, req) {
     const { rows: series } = await client.query(`SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date,to_char(generated_through,'YYYY-MM-DD') AS generated_through
       FROM chore_series WHERE apartment_id=$1 AND created_by=$2 AND active ORDER BY id`, [req.session.apartment.id, req.session.member.id]);
@@ -246,6 +255,11 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
   });
   app.post('/chores/plan',authenticate,async(req,res)=>financial(req,res,async client=>{
     if(!Array.isArray(req.body?.tasks) || !req.body.tasks.length || req.body.tasks.length>12)fail(400,'Choose between 1 and 12 chores.');
+    if(req.body.replace!==undefined && typeof req.body.replace!=='boolean')fail(400,'Choose whether to replace the current rotation.');
+    const titles=req.body.tasks.map(task=>textField(task,'title','Chore name',120).toLowerCase());
+    if(new Set(titles).size!==titles.length)fail(400,'Select each chore only once.');
+    // A new rotation takes over from its first day; open turns before then still need doing.
+    if(req.body.replace)for(const task of req.body.tasks)await removeChoreTitle(client,req,task.title.trim(),date(task.dueDate));
     const chores=[];
     for(const task of req.body.tasks){
       const title=textField(task,'title','Chore name',120);
@@ -432,6 +446,57 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
       return { saved: true };
     });
     res.json(result);
+  });
+  // A chore counts as assigned while it repeats, or while a one-off turn is still open.
+  app.get('/chore-list', authenticate, async (req, res) => {
+    const { rows } = await pool.query(`SELECT l.id,l.title,l.created_by AS "createdBy",l.weekday,
+      EXISTS (SELECT 1 FROM chore_series s WHERE s.apartment_id=l.apartment_id AND s.active AND lower(s.title)=lower(l.title))
+      OR EXISTS (SELECT 1 FROM chores c WHERE c.apartment_id=l.apartment_id AND c.series_id IS NULL AND NOT c.completed AND c.deleted_at IS NULL AND lower(c.title)=lower(l.title)) AS assigned
+      FROM chore_list_items l WHERE l.apartment_id=$1 ORDER BY l.created_at,l.id`, [req.session.apartment.id]);
+    res.json({ items: rows });
+  });
+  const weekdayField = value => {
+    if (value == null) return null;
+    if (!Number.isInteger(value) || value < 0 || value > 6) fail(400, 'Choose a day from Monday to Sunday.');
+    return value;
+  };
+  app.post('/chore-list', authenticate, async (req, res) => {
+    const title = textField(req.body, 'title', 'Chore name', 120);
+    const weekday = weekdayField(req.body.weekday);
+    const item = await transaction(pool, async client => {
+      await client.query('SELECT id FROM apartments WHERE id=$1 FOR UPDATE', [req.session.apartment.id]);
+      if ((await client.query('SELECT 1 FROM chore_list_items WHERE apartment_id=$1 AND lower(title)=lower($2)', [req.session.apartment.id, title])).rowCount) fail(409, `"${title}" is already on the chore list.`);
+      const { rows: [row] } = await client.query('INSERT INTO chore_list_items (id,apartment_id,title,created_by,weekday) VALUES ($1,$2,$3,$4,$5) RETURNING id,title,created_by AS "createdBy",weekday', [randomUUID(), req.session.apartment.id, title, req.session.member.id, weekday]);
+      return { ...row, assigned: false };
+    });
+    res.status(201).json({ item });
+  });
+  // Changing the day applies the next time chores are assigned.
+  app.patch('/chore-list/:id', authenticate, async (req, res) => {
+    const weekday = weekdayField(req.body?.weekday);
+    const { rowCount } = await pool.query('UPDATE chore_list_items SET weekday=$1 WHERE id=$2 AND apartment_id=$3', [weekday, uuid(req.params.id), req.session.apartment.id]);
+    if (!rowCount) fail(404, 'This chore is no longer on the list.');
+    res.json({ saved: true });
+  });
+  // Deleting a chore removes it for everyone: from the list, its repeats and its open turns.
+  app.delete('/chore-list/:id', authenticate, async (req, res) => {
+    await transaction(pool, async client => {
+      await client.query('SELECT id FROM apartments WHERE id=$1 FOR UPDATE', [req.session.apartment.id]);
+      const { rows: [item] } = await client.query('DELETE FROM chore_list_items WHERE id=$1 AND apartment_id=$2 RETURNING title', [uuid(req.params.id), req.session.apartment.id]);
+      if (!item) fail(404, 'This chore is no longer on the list.');
+      await removeChoreTitle(client, req, item.title);
+    });
+    res.status(204).end();
+  });
+  app.post('/chores/remove', authenticate, async (req, res) => {
+    const title = textField(req.body, 'title', 'Chore name', 120);
+    const removed = await transaction(pool, async client => {
+      await client.query('SELECT id FROM apartments WHERE id=$1 FOR UPDATE', [req.session.apartment.id]);
+      await client.query('DELETE FROM chore_list_items WHERE apartment_id=$1 AND lower(title)=lower($2)', [req.session.apartment.id, title]);
+      return removeChoreTitle(client, req, title);
+    });
+    if (!removed) fail(404, 'This chore is no longer available.');
+    res.json({ removed });
   });
   app.get('/reminders', authenticate, async (req, res) => {
     const result = await transaction(pool, async client => {

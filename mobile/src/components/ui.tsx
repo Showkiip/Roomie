@@ -6,7 +6,7 @@ import type { Member } from '../lib/api';
 import { memberLabel } from '../lib/member-label';
 import { subscribeNotificationOpen } from '../lib/notification-events';
 
-export const colors = { primary: '#1A73E8', accent: '#4A90D9', navy: '#1A73E8', ink: '#202124', green: '#1A73E8', muted: '#5F6368', cream: '#F8F9FA', line: '#DDE5EE', lime: '#EAF2FC', peach: '#F1F5FB', lilac: '#F1F5FB', white: '#FFFFFF' };
+export const colors = { primary: '#2563EB', accent: '#2563EB', navy: '#2563EB', ink: '#1F2937', green: '#2563EB', muted: '#5B6472', cream: '#F7F9FC', line: '#E3E8EF', lime: '#EAF1FE', peach: '#F1F4F8', lilac: '#F1F4F8', white: '#FFFFFF' };
 
 export const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.cream },

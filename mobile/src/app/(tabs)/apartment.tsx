@@ -45,8 +45,8 @@ export default function Apartment() {
     </View>
     <Text style={styles.section}>Your apartment</Text>
     <View style={{ gap: 10 }}>
-      <ActionCard title="Chores & rotation" detail="Your shared recurring plan" icon="chores" onPress={() => router.navigate('/(tabs)/chores')} />
-      <ActionCard title="Shopping lists" detail="Add items and tick them off together" icon="shopping" tint={colors.peach} onPress={() => router.navigate('/(tabs)/shopping')} />
+      <ActionCard title="Chores & rotation" detail="Your shared recurring plan" icon="chores" onPress={() => router.navigate('/(tabs)/all-chores')} />
+      <ActionCard title="Shopping lists" detail="Add items and tick them off together" icon="shopping" tint={colors.peach} onPress={() => router.navigate('/(tabs)/all-shopping')} />
       <ActionCard title="Smart receipts" detail="AI scanning, shared costs and balances" icon="receipt" tint={colors.lilac} onPress={() => router.navigate('/(tabs)/receipts')} />
     </View>
     <Text style={styles.section}>Settings</Text>

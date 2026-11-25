@@ -33,10 +33,16 @@ Photos are not stored. Details: [docs/RECEIPTS.md](docs/RECEIPTS.md).
 
 ## Features
 
-- **Home:** icon cards with live details and direct buttons for Chores, Shopping, Receipts, Calendar, Apartment and Reminders. Filter and finish your chores below the shortcuts, or open the next recurring turn in the calendar.
-- **Reminders:** use Home > Set reminders or the Calendar bell to choose 8 am or 6 pm. Chore alerts
+- **Four main tabs:** Home, Chores, Shopping and Money. Join with a code or create an apartment with just your name.
+- **Home:** roommates, invite code, your next chore, your balance and the shopping count.
+- **Money:** balances with Pay / Got it, bill splitting by amount or scanned receipt, a Party food
+  collection jar, and EUR, CZK or USD (changing it relabels amounts without converting them).
+- **Live updates:** the main tabs refresh every 5 seconds and announce what roommates changed.
+- **More tools:** tap the code on Home for the calendar, repeating chores, shopping lists, receipts,
+  payment history, notifications, reminders and recovery.
+- **Reminders:** use More tools > Reminders or the Calendar bell to choose 8 am or 6 pm. Chore alerts
   cover the day before, due day and overdue follow-ups, and open the relevant calendar date.
-  The Home bell opens your notification inbox. Phone alerts use the mobile app;
+  More tools > Notifications opens your inbox. Phone alerts use the mobile app;
   supported browsers can show alerts while Roomie stays open. Use **Test notification** to check permission and delivery.
 - **Chores:** recurring plans with fair rotation or fixed owners, effort points, sick/away cover,
   comments, nudges and a 30-day scorecard. Optional AI chore-plan drafts (OpenAI key).
@@ -46,7 +52,7 @@ Photos are not stored. Details: [docs/RECEIPTS.md](docs/RECEIPTS.md).
 - **Receipts:** smart AI split, item-by-item claiming, balances and recorded payments.
 - **Apartment:** invite code and QR join, roommates, reminder settings and a private recovery key.
 
-Sessions are saved per device. Screens refresh on focus and every 10 seconds (polling, not push).
+Sessions are saved per device. Updates use polling, not push.
 Money writes use retry identifiers, so a retried request is never recorded twice.
 
 ## Project layout

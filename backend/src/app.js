@@ -9,10 +9,29 @@ import { registerPersonalExpenses } from './personal-expenses.js';
 import { registerPhotos } from './photos.js';
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, details) {
     super(message);
     this.status = status;
+    this.details = details;
   }
+}
+
+// Free variants of a taken name ("Kim 2", "Kim 3", …), short enough for the app's 20-character name field.
+async function nameSuggestions(client, apartmentId, displayName) {
+  const { rows } = await client.query('SELECT lower(display_name) AS name FROM members WHERE apartment_id = $1', [apartmentId]);
+  const taken = new Set(rows.map(row => row.name));
+  const suggestions = [];
+  // "Kim 2" is taken: offer "Kim 3", not "Kim 2 2".
+  const base = displayName.replace(/\s+\d+$/, '') || displayName;
+  for (let n = 2; suggestions.length < 3 && n < 1000; n += 1) {
+    const candidate = `${base.slice(0, 19 - String(n).length).trim()} ${n}`;
+    if (!taken.has(candidate.toLowerCase())) suggestions.push(candidate);
+  }
+  return suggestions;
+}
+async function takenName(client, apartmentId, displayName) {
+  const suggestions = await nameSuggestions(client, apartmentId, displayName);
+  return new HttpError(409, `${displayName} is already taken in this apartment. Choose another name.`, { suggestions });
 }
 
 function textField(body, field, label, maxLength) {
@@ -40,8 +59,12 @@ function memberFrom(row) {
     apartmentId: row.apartment_id,
     displayName: row.display_name,
     createdAt: row.created_at,
+    // Added by a roommate and not yet signed in on their own phone.
+    pending: !!row.added_by && !row.claimed_at,
   };
 }
+
+const CURRENCIES = ['CZK', 'EUR', 'USD'];
 
 const tokenHash = token => createHash('sha256').update(token).digest('hex');
 
@@ -127,7 +150,7 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
     const apartmentName = textField(req.body, 'apartmentName', 'Apartment name', 80);
     const displayName = textField(req.body, 'displayName', 'Your name', 60);
     const currency = req.body.currency ?? 'CZK';
-    if (!['CZK', 'EUR'].includes(currency)) throw new HttpError(400, 'Choose CZK or EUR for your apartment.');
+    if (!CURRENCIES.includes(currency)) throw new HttpError(400, 'Choose CZK, EUR or USD for your apartment.');
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const result = await transaction(pool, async client => {
@@ -144,6 +167,14 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
     }
   });
 
+  // Lets the join screen reject a mistyped code before asking for a name.
+  app.post('/apartments/check', rateLimiter(maxAttempts * 3, windowMs), async (req, res) => {
+    const inviteCode = textField(req.body, 'inviteCode', 'Invite code', 16).toUpperCase();
+    const { rowCount } = await pool.query('SELECT 1 FROM apartments WHERE invite_code = $1', [inviteCode]);
+    if (!rowCount) throw new HttpError(404, 'No apartment with this code.');
+    res.json({ found: true });
+  });
+
   app.post('/apartments/join', rateLimiter(maxAttempts, windowMs), async (req, res) => {
     const displayName = textField(req.body, 'displayName', 'Your name', 60);
     const inviteCode = textField(req.body, 'inviteCode', 'Invite code', 16).toUpperCase();
@@ -151,9 +182,19 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
       throw new HttpError(400, 'Enter the invite code from your roommate.');
     }
     const result = await transaction(pool, async client => {
-      const { rows: [apartment] } = await client.query('SELECT * FROM apartments WHERE invite_code = $1', [inviteCode]);
+      const { rows: [apartment] } = await client.query('SELECT * FROM apartments WHERE invite_code = $1 FOR UPDATE', [inviteCode]);
       if (!apartment) throw new HttpError(404, 'No apartment found. Check the invite code and try again.');
-      return addMemberSession(client, apartment, displayName);
+      const { rows: [added] } = await client.query(
+        `SELECT * FROM members WHERE apartment_id = $1 AND added_by IS NOT NULL AND claimed_at IS NULL AND lower(display_name) = lower($2)
+         ORDER BY created_at LIMIT 1 FOR UPDATE`, [apartment.id, displayName]);
+      if (!added) {
+        // Roommates tell each other apart by name, so names are unique per apartment.
+        const { rowCount } = await client.query('SELECT 1 FROM members WHERE apartment_id = $1 AND lower(display_name) = lower($2)', [apartment.id, displayName]);
+        if (rowCount) throw await takenName(client, apartment.id, displayName);
+        return addMemberSession(client, apartment, displayName);
+      }
+      const { rows: [claimed] } = await client.query('UPDATE members SET claimed_at = now() WHERE id = $1 RETURNING *', [added.id]);
+      return issueSession(client, apartment, claimed);
     });
     res.status(201).json(result);
   });
@@ -179,6 +220,25 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
   app.get('/me', authenticate, (req, res) => {
     res.json({ apartment: req.session.apartment, member: req.session.member });
   });
+  // Changes how amounts are labelled. Recorded numbers are not converted.
+  app.patch('/apartment/currency', authenticate, async (req, res) => {
+    const currency = req.body?.currency;
+    if (!CURRENCIES.includes(currency)) throw new HttpError(400, 'Choose CZK, EUR or USD for your apartment.');
+    await pool.query('UPDATE apartments SET currency = $1 WHERE id = $2', [currency, req.session.apartment.id]);
+    res.json({ apartment: { ...req.session.apartment, currency } });
+  });
+  app.post('/members', authenticate, async (req, res) => {
+    const displayName = textField(req.body, 'displayName', 'Name', 60);
+    const member = await transaction(pool, async client => {
+      await client.query('SELECT id FROM apartments WHERE id = $1 FOR UPDATE', [req.session.apartment.id]);
+      const { rowCount } = await client.query('SELECT 1 FROM members WHERE apartment_id = $1 AND lower(display_name) = lower($2)', [req.session.apartment.id, displayName]);
+      if (rowCount) throw await takenName(client, req.session.apartment.id, displayName);
+      const { rows: [row] } = await client.query('INSERT INTO members (id, apartment_id, display_name, added_by) VALUES ($1, $2, $3, $4) RETURNING *',
+        [randomUUID(), req.session.apartment.id, displayName, req.session.member.id]);
+      return row;
+    });
+    res.status(201).json({ member: memberFrom(member) });
+  });
   app.get('/members', authenticate, async (req, res) => {
     const { rows } = await pool.query(
       'SELECT * FROM members WHERE apartment_id = $1 ORDER BY created_at, id',
@@ -201,7 +261,7 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
 
   app.use((_req, res) => res.status(404).json({ error: 'Endpoint not implemented.' }));
   app.use((error, _req, res, _next) => {
-    if (error instanceof HttpError) return res.status(error.status).json({ error: error.message });
+    if (error instanceof HttpError) return res.status(error.status).json({ error: error.message, ...error.details });
     if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'Send a valid JSON request.' });
     if (error.type === 'entity.too.large') return res.status(413).json({ error: 'Request is too large.' });
     console.error('Roomie API error:', error.message);

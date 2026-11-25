@@ -1,4 +1,4 @@
-import { ApartmentForm } from '../components/apartment-form';
+import { Onboarding } from '../components/roomie/onboarding';
 export default function CreateApartment() {
-  return <ApartmentForm mode="create" />;
+  return <Onboarding start="create" />;
 }

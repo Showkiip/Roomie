@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
+import { migrate } from '../src/migrations.js';
 
 const schema = `roomie_test_${randomUUID().replaceAll('-', '')}`;
 const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -37,6 +38,7 @@ describe('apartment onboarding with PostgreSQL', { concurrency: false }, () => {
   before(async () => {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await pool.query(await readFile(new URL('../sql/001_initial.sql', import.meta.url), 'utf8'));
+    await migrate(pool); // The server always migrates before it accepts requests.
     ({ server, baseUrl } = await listen(createApp(pool, { maxAttempts: 100 })));
   });
   after(async () => {

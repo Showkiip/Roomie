@@ -1,84 +1,120 @@
-import { useState } from 'react';
-import { router } from 'expo-router';
-import { PhotoAttachment } from '../../components/photo-attachment';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { Avatar, Button, colors, Empty, Header, IconButton, Progress, Screen, Sheet, styles } from '../../components/ui';
-import { Icon } from '../../components/icon';
-import { ExpenseForm, FundForm, SettlementForm } from '../../components/money-forms';
-import { ReceiptSplitForm } from '../../components/receipt-split-form';
-import { ReceiptForm } from '../../components/receipt-form';
-import { CorrectionForm, CorrectionTarget } from '../../components/correction-form';
-import { ContributionHistory } from '../../components/contribution-history';
-import { usePendingActions } from '../../hooks/use-pending-actions';
-import { writeLocal } from '../../lib/draft-storage';
-import { ReceiptDetail } from '../../components/receipt-detail';
+import { useCallback, useState } from 'react';
+import { Pressable, View } from 'react-native';
 import { useSession } from '../../context/session';
-import { useMembers } from '../../hooks/use-members';
-import { useResource } from '../../hooks/use-resource';
-import { formatMoney, Expense, Fund, Money as MoneyData, Receipt, Transfer } from '../../lib/household';
+import { useHousehold } from '../../context/household';
+import { useFormAction } from '../../hooks/use-resource';
+import { usePendingActions } from '../../hooks/use-pending-actions';
+import type { Transfer } from '../../lib/household';
+import { balanceLabel, CURRENCIES, currencyInfo, money, partyFund, receiptTotal } from '../../lib/roomie';
+import { ApartmentBody } from '../../components/roomie/apartment-body';
+import { PartyBody } from '../../components/roomie/party';
+import { ReceiptBody } from '../../components/roomie/receipt';
+import { CameraStep, ReviewStep, SplitChoice, TypeBill, type Draft } from '../../components/roomie/split';
+import { Button, ErrorText, Label, List, MemberAvatar, Page, Popup, T, Title } from '../../components/roomie/kit';
+import { Glyph } from '../../components/roomie/icons';
+import { C } from '../../components/roomie/theme';
 
-type Form = 'quick-split' | 'expense' | 'fund' | 'receipt' | { fund: Fund } | { transfer: Transfer } | null;
-export default function Money() {
+type View_ = { kind: 'currency' | 'split' | 'type' | 'scan' | 'alone' | 'apartment' | 'party' } | { kind: 'review'; draft: Draft } | { kind: 'receipt'; id: string } | null;
+
+export default function MoneyScreen() {
   const { session } = useSession();
-  const money = useResource<MoneyData>('/money');
-  const receipts = useResource<{ receipts: Receipt[] }>('/receipts');
-  const capabilities = useResource<{ scanningEnabled: boolean }>('/receipts/capabilities');
-  const { members, loading: membersLoading, error: membersError } = useMembers();
-  const [form, setForm] = useState<Form>(null);
-  const [selectedReceipt, setSelectedReceipt] = useState<string>();
-  const [view, setView] = useState('expenses');
-  const [expenseDetails,setExpenseDetails] = useState<Expense | null>(null);
-  const [photo,setPhoto] = useState<Expense | null>(null);
-  const [correction,setCorrection] = useState<CorrectionTarget | null>(null);
-  const refresh = async () => { await Promise.all([money.refresh(), receipts.refresh()]); };
-  const pending = usePendingActions(async entry => {
-    const contribution = /^\/contributions\/([^/]+)\/entries$/.exec(entry.path);
-    const draftName = ['/chores','/chores/batch'].includes(entry.path) ? 'chore' : entry.path==='/receipts/quick-split' ? 'quick-receipt' : entry.path==='/expenses' ? 'expense' : entry.path==='/contributions' ? 'fund' : entry.path==='/receipts' ? 'receipt' : contribution ? `contribution-${contribution[1]}` : null;
-    if (draftName && session) await writeLocal(`roomie.draft.${session.member.id}.${draftName}`,null);
-    await refresh();
-  });
+  const { data, refresh } = useHousehold();
+  const [popup, setPopup] = useState<View_>(null);
+  const close = useCallback(() => setPopup(null), []);
+  const pay = useFormAction(refresh, true);
+  const currencyAction = useFormAction(async () => { await refresh(); setPopup(null); });
+  const pending = usePendingActions(async () => { await refresh(); });
   if (!session) return null;
-  const currency = session.apartment.currency;
   const me = session.member.id;
-  const balance = money.data?.balances.find(b => b.memberId === me)?.balanceMinor;
-  const transfers = money.data?.transfers.filter(t => t.fromMember === me || t.toMember === me) ?? [];
-  const name = (id: string) => id === me ? 'You' : members.find(m => m.id === id)?.displayName ?? 'Roommate';
-  const fmt = (value: number) => formatMoney(value, currency);
-  const close = () => setForm(null);
-  const activeReceipt = receipts.data?.receipts.find(r => r.id === selectedReceipt);
-  const loading = money.loading || receipts.loading;
-  const error = money.error || receipts.error || membersError || pending.error;
-  return <Screen tabs refreshing={loading} onRefresh={() => { void refresh(); }}>
-    <Header title="Shared expenses" apartment={session.apartment.name} onBack={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/apartment')} right={<IconButton icon="refresh" label="Refresh money" onPress={() => { void refresh(); }} disabled={loading} />} />
-    {pending.entries.length ? <View style={[styles.card,{backgroundColor:colors.peach}]}><Text style={styles.section}>Finish a saved entry</Text><Text style={styles.muted}>Retry saved entries before adding another.</Text>{pending.entries.map(entry => <View key={entry.id} style={{gap:8}}><Text style={styles.label}>{entry.label}</Text><Button title={`Confirm saved entry ${entry.label}`} loading={pending.busy===entry.id} disabled={!!pending.busy && pending.busy!==entry.id} onPress={() => {void pending.retry(entry);}} /></View>)}</View> : null}
-    {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-    <View style={{ backgroundColor: colors.green, borderRadius: 26, padding: 24, gap: 13 }}>
-      <View style={styles.row}><Text style={[styles.eyebrow, styles.fill, { color: '#DEDEDA' }]}>{balance === undefined ? 'Your balance' : balance < 0 ? 'You owe' : balance > 0 ? 'You’re owed' : 'All settled up'}</Text><Icon name="money" color={colors.lime} size={25} /></View>
-      {balance === undefined ? money.error ? <Text style={{ color: 'white' }}>Balance unavailable. Pull down to retry.</Text> : <ActivityIndicator color={colors.lime} /> : <Text style={{ color: colors.lime, fontSize: 43, fontWeight: '800', letterSpacing: -1.4 }}>{fmt(Math.abs(balance))}</Text>}
+  const currency = data?.currency ?? session.apartment.currency;
+  const members = data?.members ?? [];
+  const name = (id: string) => members.find(m => m.id === id)?.displayName ?? 'Roommate';
+  const fmt = (value: number) => money(value, currency);
+  const transfers = data?.money.transfers.filter(t => t.fromMember === me || t.toMember === me) ?? [];
+  const party = data && partyFund(data.money.contributions);
+  const recent = data?.money.expenses.filter(e => !e.voidedAt).slice(0, 6) ?? [];
+  const blocked = !!pending.entries.length;
+  const settle = (t: Transfer) => { void pay.submit('/settlements', { fromMember: t.fromMember, toMember: t.toMember, amountMinor: t.amountMinor }); };
+  const receipt = popup?.kind === 'receipt' ? data?.receipts.find(r => r.id === popup.id) : undefined;
+  const title = !popup ? '' : popup.kind === 'currency' ? 'Currency' : popup.kind === 'party' ? 'Party food' : popup.kind === 'apartment' ? 'Apartment' : popup.kind === 'scan' ? 'Scan receipt' : popup.kind === 'review' ? 'Receipt'
+    : popup.kind === 'receipt' ? !receipt ? 'Receipt' : receipt.paidBy === me ? 'Your receipt' : `Receipt from ${name(receipt.paidBy)}` : 'Split bill';
 
+  return <Page>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Title>Money</Title>
+      <Pressable accessibilityRole="button" accessibilityLabel="Change currency" onPress={() => { currencyAction.setError(''); setPopup({ kind: 'currency' }); }} style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, justifyContent: 'center' }}>
+        <T size={14} weight={700}>{currencyInfo(currency).sign} {currency}</T>
+      </Pressable>
     </View>
-    <View style={[styles.row, { gap: 9 }]}>{([['expense', 'money', 'Expense', colors.lime], ['quick-split', 'receipt', 'Receipt', colors.lilac], ['fund', 'home', 'Fund', colors.peach]] as const).map(([value, icon, label, bg]) => <Pressable key={value} accessibilityRole="button" accessibilityLabel={`Add ${label.toLowerCase()}`} disabled={membersLoading || !members.length || !!pending.entries.length} onPress={() => setForm(value)} style={[styles.fill, { backgroundColor: bg, borderRadius: 18, padding: 15, alignItems: 'center', gap: 8, opacity: membersLoading || !members.length || pending.entries.length ? 0.5 : 1 }]}><Icon name={icon} size={25} /><Text style={styles.label}>{label} +</Text></Pressable>)}</View>
-    <Button title="Split receipt by items" secondary disabled={!members.length || !!pending.entries.length} onPress={() => setForm('receipt')} />
-    {transfers.length ? <View style={styles.card}><Text style={styles.section}>Between roommates</Text>{transfers.map(t => <View key={`${t.fromMember}-${t.toMember}`} style={styles.row}><Avatar name={name(t.fromMember === me ? t.toMember : t.fromMember)} id={t.fromMember === me ? t.toMember : t.fromMember} /><View style={styles.fill}><Text style={styles.label}>{t.fromMember === me ? `You owe ${name(t.toMember)}` : `${name(t.fromMember)} owes you`}</Text><Text style={styles.muted}>{fmt(t.amountMinor)}</Text></View>{t.fromMember === me ? <Pressable accessibilityRole="button" accessibilityLabel={`Settle with ${name(t.toMember)}`} disabled={!!pending.entries.length} onPress={() => setForm({ transfer: t })} style={styles.chip}><Text style={styles.chipText}>Settle up</Text></Pressable> : null}</View>)}<Text style={styles.muted}>Balances are simplified across the apartment.</Text></View> : null}
-    {receipts.data?.receipts.length ? <View style={styles.card}><View style={styles.row}><Icon name="receipt" /><Text style={[styles.section, styles.fill]}>Receipts to split</Text><Text style={styles.label}>{receipts.data.receipts.length}</Text></View><Text style={styles.muted}>Select your receipt items.</Text>{receipts.data.receipts.map(r => <Pressable key={r.id} accessibilityRole="button" accessibilityLabel={`Open receipt ${r.description}`} onPress={() => setSelectedReceipt(r.id)} style={[styles.row, { paddingVertical: 10 }]}><View style={styles.fill}><Text style={styles.label}>{r.description}</Text><Text style={styles.muted}>{r.items.length} items · paid by {name(r.paidBy)}</Text></View><Text style={styles.label}>{fmt(r.items.reduce((sum, item) => sum + item.amountMinor, 0))}</Text><Icon name="arrow" size={18} /></Pressable>)}</View> : null}
-    <View style={styles.row}><Text style={[styles.section, styles.fill]}>Shared funds</Text><Pressable accessibilityRole="button" disabled={!members.length || !!pending.entries.length} onPress={() => setForm('fund')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={styles.label}>New fund +</Text></Pressable></View>
-    {money.data?.contributions.length ? money.data.contributions.map(fund => {
-      const remaining = Math.max(0, fund.targetMinor - fund.contributedMinor);
-      const surplus = Math.max(0, fund.contributedMinor - fund.targetMinor);
-      const totals = members.map(m => ({ ...m, amount: fund.entries.filter(e => e.memberId === m.id && !e.voidedAt).reduce((sum, e) => sum + e.amountMinor, 0) })).filter(m => m.amount);
-      return <View key={fund.id} style={[styles.card, { backgroundColor: '#FAFAF8' }]}><View style={styles.row}><View style={{ backgroundColor: colors.peach, padding: 11, borderRadius: 14 }}><Icon name="home" /></View><View style={styles.fill}><Text style={styles.section}>{fund.title}</Text><Text style={styles.muted}></Text></View></View><View style={styles.row}><Text style={[styles.number, styles.fill, { fontSize: 27 }]}>{fmt(fund.contributedMinor)}</Text><Text style={styles.muted}>of {fmt(fund.targetMinor)}</Text></View><Progress value={fund.contributedMinor} total={fund.targetMinor} label={`${fund.title} contributions`} /><Text style={styles.label}>{surplus ? `${fmt(surplus)} above the goal` : remaining ? `${fmt(remaining)} left to go` : 'Goal reached'}</Text>{totals.length ? <View style={styles.chips}>{totals.map(m => <View key={m.id} style={[styles.row, { gap: 6 }]}><Avatar name={m.displayName} id={m.id} size={24} /><Text style={styles.muted}>{name(m.id)} {fmt(m.amount)}</Text></View>)}</View> : null}<Button title={`Chip in to ${fund.title}`} secondary disabled={!!pending.entries.length} onPress={() => setForm({ fund })} /><ContributionHistory fund={fund} onUndo={setCorrection} disabled={!!pending.entries.length} /></View>;
-    }) : money.data ? <View style={styles.card}><Empty icon="home" title="No shared funds" body="" /></View> : null}
-    <View style={styles.chips}>{[['expenses', 'Expenses'], ['payments', 'Payments']].map(([value, label]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: view === value }} onPress={() => setView(value)} style={[styles.chip, view === value && styles.selectedChip]}><Text style={styles.chipText}>{label}</Text></Pressable>)}</View>
-    <View style={styles.card}>
-      <Text style={styles.section}>{view === 'expenses' ? 'Expenses' : 'Payments recorded'}</Text>
-      {view === 'expenses' ? money.data?.expenses.length ? money.data.expenses.map((e, i) => <View key={e.id} style={{ gap: 12 }}>{i ? <View style={styles.rule} /> : null}<View style={styles.row}><View style={{ padding: 11, backgroundColor: colors.lime, borderRadius: 14 }}><Icon name="receipt" size={19} /></View><View style={styles.fill}><Text style={styles.label}>{e.description}</Text><Text style={styles.muted}>Paid by {name(e.paidBy)} · {new Date(e.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</Text><Text style={styles.muted}>Your share: {fmt(e.shares.find(s => s.memberId === me)?.amountMinor ?? 0)}</Text></View><Text style={[styles.label,e.voidedAt && {textDecorationLine:'line-through',color:colors.muted}]}>{fmt(e.totalMinor)}</Text></View><Button title={`Photo · ${e.description}`} secondary onPress={()=>setPhoto(e)} />{e.receiptItems?.length ? <Button title="View receipt items & split" secondary onPress={() => setExpenseDetails(e)} /> : null}{e.voidedAt ? <Text style={styles.muted}>Undone · {e.correctionReason}</Text> : e.createdBy===me ? <Button title={`Undo expense ${e.description}`} secondary disabled={!!pending.entries.length} onPress={() => setCorrection({path:`/expenses/${e.id}/void`,title:e.description,amount:fmt(e.totalMinor),kind:'expense'})} /> : null}</View>) : money.data ? <Empty icon="money" title="No expenses yet" body="" /> : <Text style={styles.muted}>Loading your expenses…</Text>
-      : money.data?.settlements.length ? money.data.settlements.map(s => <View key={s.id} style={{gap:10}}><View style={styles.row}><Icon name={s.voidedAt ? 'close' : 'check'} /><View style={styles.fill}><Text style={styles.label}>{name(s.fromMember)} → {name(s.toMember)}</Text><Text style={styles.muted}>Payment recorded · {new Date(s.createdAt).toLocaleDateString('en-GB')}</Text></View><Text style={[styles.label,s.voidedAt && {textDecorationLine:'line-through',color:colors.muted}]}>{fmt(s.amountMinor)}</Text></View>{s.voidedAt ? <Text style={styles.muted}>Undone · {s.correctionReason}</Text> : s.fromMember===me ? <Button title={`Undo payment to ${name(s.toMember)}`} secondary disabled={!!pending.entries.length} onPress={() => setCorrection({path:`/settlements/${s.id}/void`,title:`Payment to ${name(s.toMember)}`,amount:fmt(s.amountMinor),kind:'payment'})} /> : null}</View>) : <Empty icon="check" title="No payments recorded" body="Use Settle up after paying a roommate outside Roomie." />}
+    {data ? <>
+      {pending.entries.map(entry => <Button key={entry.id} title={`Confirm saved entry ${entry.label}`} kind="ghost" loading={pending.busy === entry.id} disabled={!!pending.busy} onPress={() => { void pending.retry(entry); }} />)}
+      {pending.error || pay.error ? <ErrorText>{pending.error || pay.error}</ErrorText> : null}
+      <View style={{ backgroundColor: C.tealSoft, borderRadius: 22, padding: 20, gap: 12 }}>
+        <T size={36} weight={800} color={C.tealDeep} style={{ letterSpacing: -0.7 }}>{balanceLabel(data.money, me, currency)}</T>
+        {transfers.map(t => {
+          const iOwe = t.fromMember === me, other = iOwe ? t.toMember : t.fromMember;
+          return <View key={`${t.fromMember}-${t.toMember}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, paddingLeft: 12, borderRadius: 14, backgroundColor: C.white }}>
+            <MemberAvatar members={members} id={other} />
+            <T size={15} weight={600} style={{ flex: 1 }}>{iOwe ? `You owe ${name(other)}` : `${name(other)} owes you`} <T size={15} weight={800}>{fmt(t.amountMinor)}</T></T>
+            <Pressable accessibilityRole="button" accessibilityLabel={iOwe ? `Pay ${name(other)}` : `Got payment from ${name(other)}`} accessibilityState={{ disabled: pay.busy || blocked }} disabled={pay.busy || blocked} onPress={() => settle(t)}
+              style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 12, backgroundColor: C.teal, justifyContent: 'center', opacity: pay.busy || blocked ? 0.5 : 1 }}>
+              <T size={14} weight={700} color={C.white}>{iOwe ? 'Pay' : 'Got it'}</T>
+            </Pressable>
+          </View>;
+        })}
+        {transfers.length ? <T size={13} color={C.muted}>Pay or Got it records money that changed hands outside Roomie.</T> : null}
+      </View>
+      {data.receipts.map(r => <Pressable key={r.id} accessibilityRole="button" accessibilityLabel={`Open receipt ${r.description}`} onPress={() => setPopup({ kind: 'receipt', id: r.id })} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: C.tealEdge, backgroundColor: '#F3FBF9' }}>
+        <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: C.tealSoft, alignItems: 'center', justifyContent: 'center' }}><Glyph name="receipt" color={C.teal} /></View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T weight={700}>{r.paidBy === me ? 'Your receipt' : `Receipt from ${name(r.paidBy)}`} · {fmt(receiptTotal(r.items))}</T>
+          <T size={13} weight={600} color={C.muted}>{r.items.some(i => i.memberIds.includes(me)) ? 'You picked your items' : 'Pick what you had'}</T>
+        </View>
+      </Pressable>)}
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Action title="Split bill" icon="receipt" color={C.teal} background={C.tealSoft} disabled={blocked} onPress={() => setPopup({ kind: members.length < 2 ? 'alone' : 'split' })} />
+        <Action title="Party food" icon="coin" color="#B45309" background={C.amberSoft} disabled={blocked} onPress={() => setPopup({ kind: 'party' })}>
+          {party ? <View style={{ alignSelf: 'stretch', gap: 6 }}>
+            <T size={13} weight={600} color={C.muted}>{fmt(party.contributedMinor)} of {fmt(party.targetMinor)}</T>
+            <View style={{ height: 6, borderRadius: 3, backgroundColor: '#FDEBCF', overflow: 'hidden' }}><View style={{ height: 6, backgroundColor: C.amber, width: `${Math.min(100, party.contributedMinor / party.targetMinor * 100)}%` }} /></View>
+          </View> : null}
+        </Action>
+      </View>
+      {recent.length ? <><Label>Recent</Label><List>{recent.map(e => <View key={e.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingHorizontal: 16, paddingVertical: 8 }}>
+        <MemberAvatar members={members} id={e.paidBy} />
+        <View style={{ flex: 1, gap: 2 }}><T weight={600}>{e.description}</T><T size={13} color={C.muted}>{e.paidBy === me ? 'You' : name(e.paidBy)} paid · {e.shares.length} {e.shares.length === 1 ? 'person' : 'people'}</T></View>
+        <T weight={800}>{fmt(e.totalMinor)}</T>
+      </View>)}</List></> : null}
+    </> : null}
 
-    </View>
-    {form === 'quick-split' ? <ReceiptSplitForm members={members} onClose={close} onSaved={refresh} /> : form === 'expense' ? <ExpenseForm members={members} onClose={close} onSaved={refresh} /> : form === 'fund' ? <FundForm onClose={close} onSaved={refresh} /> : form === 'receipt' ? <ReceiptForm members={members} scanningEnabled={capabilities.data?.scanningEnabled ?? false} onClose={close} onSaved={refresh} /> : form && typeof form === 'object' && 'fund' in form ? <FundForm fund={form.fund} onClose={close} onSaved={refresh} /> : form && typeof form === 'object' && 'transfer' in form ? <SettlementForm transfer={form.transfer} members={members} onClose={close} onSaved={refresh} /> : null}
-    {expenseDetails ? <Sheet title={expenseDetails.description} onClose={() => setExpenseDetails(null)}><Text style={styles.muted}>Paid by {name(expenseDetails.paidBy)} · {fmt(expenseDetails.totalMinor)}</Text>{expenseDetails.receiptItems?.map((item,index) => <View key={index} style={styles.row}><Text style={[styles.label,styles.fill]}>{item.name}</Text><Text style={styles.label}>{fmt(item.amountMinor)}</Text></View>)}<View style={styles.rule}/><Text style={styles.section}>Recorded shares</Text>{expenseDetails.shares.map(share => <View key={share.memberId} style={styles.row}><Text style={[styles.label,styles.fill]}>{name(share.memberId)}</Text><Text style={styles.label}>{fmt(share.amountMinor)}</Text></View>)}{expenseDetails.voidedAt ? <Text style={styles.notice}>Undone · {expenseDetails.correctionReason}</Text> : null}</Sheet> : null}
-    {photo ? <PhotoAttachment type="expense" id={photo.id} title={photo.description} editable={photo.createdBy===me} onClose={()=>setPhoto(null)} /> : null}
-    {correction ? <CorrectionForm target={correction} onClose={() => setCorrection(null)} onSaved={refresh} /> : null}
-    {activeReceipt ? <ReceiptDetail receipt={activeReceipt} members={members} onClose={() => setSelectedReceipt(undefined)} onRefresh={() => receipts.refresh()} onSaved={refresh} /> : null}
-  </Screen>;
+    {popup ? <Popup title={title} onClose={close}>
+      {popup.kind === 'currency' ? <>
+        {Object.entries(CURRENCIES).map(([code, info]) => <Pressable key={code} accessibilityRole="button" accessibilityLabel={info.label} accessibilityState={{ selected: code === currency, disabled: currencyAction.busy }} disabled={currencyAction.busy}
+          onPress={() => { if (code === currency) close(); else void currencyAction.submit('/apartment/currency', { currency: code }, 'PATCH'); }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: code === currency ? C.teal : C.line, backgroundColor: code === currency ? C.tealSoft : C.white }}>
+          <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: C.hairline, alignItems: 'center', justifyContent: 'center' }}><T weight={800}>{info.sign}</T></View>
+          <T weight={700} style={{ flex: 1 }}>{info.label}</T><T color={C.muted}>{code}</T>
+        </Pressable>)}
+        <T size={14} color={C.muted}>This changes the symbol for everyone. Amounts are not converted.</T>
+        {currencyAction.error ? <ErrorText>{currencyAction.error}</ErrorText> : null}
+      </> : popup.kind === 'alone' ? <>
+        <T color={C.muted}>You’re the only one here. Share your code first.</T>
+        <Button title="Show code" onPress={() => setPopup({ kind: 'apartment' })} />
+      </> : popup.kind === 'apartment' ? <ApartmentBody onClose={close} />
+        : popup.kind === 'split' ? <SplitChoice onScan={() => setPopup({ kind: 'scan' })} onType={() => setPopup({ kind: 'type' })} />
+        : popup.kind === 'type' ? <TypeBill members={members} currency={currency} onDone={close} />
+        : popup.kind === 'scan' ? <CameraStep onDraft={draft => setPopup({ kind: 'review', draft })} />
+        : popup.kind === 'review' ? <ReviewStep initial={popup.draft} members={members} currency={currency} onDone={close} onPick={id => setPopup({ kind: 'receipt', id })} />
+        : popup.kind === 'receipt' ? <ReceiptBody key={popup.id} receipt={receipt} members={members} currency={currency} onDone={close} />
+        : <PartyBody fund={party} members={members} currency={currency} onDone={close} />}
+    </Popup> : null}
+  </Page>;
+}
+
+function Action({ title, icon, color, background, onPress, disabled, children }: { title: string; icon: 'receipt' | 'coin'; color: string; background: string; onPress: () => void; disabled: boolean; children?: React.ReactNode }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={{ flex: 1, alignItems: 'flex-start', gap: 10, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, opacity: disabled ? 0.5 : 1 }}>
+    <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: background, alignItems: 'center', justifyContent: 'center' }}><Glyph name={icon} color={color} /></View>
+    <T size={15} weight={700}>{title}</T>
+    {children}
+  </Pressable>;
 }

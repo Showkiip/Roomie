@@ -39,7 +39,7 @@ export function useResource<T>(path: string) {
   return { data, loading, error, refresh };
 }
 
-export function useFormAction(onSaved: () => void | Promise<void>, financial = false) {
+export function useFormAction(onSaved: (result?: unknown) => void | Promise<void>, financial = false) {
   const { request, session } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -58,9 +58,9 @@ export function useFormAction(onSaved: () => void | Promise<void>, financial = f
         const payload = operation.options.body as Record<string, unknown>;
         await changePending(session.member.id,{ id,path:operation.path,options:operation.options,label: String(payload.title || (operation.path.startsWith('/shopping') ? payload.name || 'Shopping entry' : operation.path.startsWith('/events') ? 'Household plan' : operation.path.startsWith('/chores') ? operation.path.endsWith('/comments') ? 'Chore comment' : operation.path.endsWith('/remind') ? 'Chore reminder' : 'Chore plan' : payload.description ?? (operation.path.includes('void') ? 'Money correction' : operation.path.includes('settlements') ? 'Payment' : operation.path.includes('contributions') ? 'Contribution' : 'Receipt split'))) });
       }
-      await request(operation.path, operation.options);
+      const result = await request<unknown>(operation.path, operation.options);
       confirmed = true;
-      await onSaved();
+      await onSaved(result);
       if (financial && session) await changePending(session.member.id,id);
       retry.current = null; setUncertain(false);
       return true;
