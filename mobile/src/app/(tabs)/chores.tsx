@@ -8,6 +8,7 @@ import { localDate } from '../../lib/household';
 import { canComplete } from '../../lib/chores';
 import { chartDays, leftOver, monthsOf, REPEATS, type Repeat, weekDates } from '../../lib/chore-view';
 import { ChoreEditor } from '../../components/roomie/chore-editor';
+import { ManualChoreBody } from '../../components/roomie/chore-add';
 import { AssignBody, ChoreListBody } from '../../components/roomie/chore-list';
 import { MonthChart } from '../../components/roomie/month-chart';
 import { Button, ErrorText, Label, MemberAvatar, Page, Popup, T, Title } from '../../components/roomie/kit';
@@ -26,7 +27,7 @@ export default function Chores() {
   const [entries, setEntries] = useState<Record<string, CalendarChore[]>>({});
   const [loadError, setLoadError] = useState('');
   const [editing, setEditing] = useState<Chore | null>(null);
-  const [popup, setPopup] = useState<'list' | 'assign' | 'clear' | null>(null);
+  const [popup, setPopup] = useState<'list' | 'assign' | 'manual' | 'clear' | null>(null);
   const clear = useFormAction(async () => { await refresh(); setPopup(null); });
   const toggle = useFormAction(refresh);
   const today = localDate();
@@ -55,6 +56,7 @@ export default function Chores() {
   const late = week === 0 ? leftOver(data?.chores ?? [], dates[0]).filter(c => mine(c.assignedMemberIds)) : [];
   const waiting = data?.choreList.filter(i => !i.assigned).length ?? 0;
   const every = (title: string) => { const r = data?.choreList.find(i => i.title.toLowerCase() === title.toLowerCase())?.repeat as Repeat | undefined; return r && r !== 'weekly' ? REPEATS[r].every : ''; };
+  const noteOf = (chore: Chore | null, title: string) => chore?.handover ? 'hands over when done' : every(title);
   const tick = (chore: Chore) => { void toggle.submit(`/chores/${chore.id}`, { completed: !chore.completed, expectedVersion: chore.version }, 'PATCH'); };
 
   return <Page>
@@ -63,6 +65,7 @@ export default function Chores() {
       <Step number="1" title="Chore list" detail="Write chores and days" onPress={() => setPopup('list')} />
       <Step number="2" title="Assign" detail="Roomie shares them" onPress={() => setPopup('assign')} />
     </View>
+    <Button title="+ Add a chore yourself" kind="ghost" onPress={() => setPopup('manual')} />
     {waiting ? <Pressable accessibilityRole="button" accessibilityLabel={`Assign ${waiting} new chores`} onPress={() => setPopup('assign')} style={{ padding: 14, borderRadius: 16, borderWidth: 1, borderColor: C.amberEdge, backgroundColor: C.amberSoft }}>
       <T size={14} weight={700}>{waiting} new chore{waiting > 1 ? 's are' : ' is'} not on the chart yet. Tap to assign.</T>
     </Pressable> : null}
@@ -88,7 +91,7 @@ export default function Chores() {
       <MonthChart selected={picked} today={today} entries={monthEntries} members={members} me={me} onSelect={setPicked} />
       <View style={{ borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, overflow: 'hidden' }}>
         <T size={13} weight={800} color={picked === today ? C.blue : C.muted} style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4, textTransform: 'uppercase', letterSpacing: 0.6 }}>{dayName(picked)}{picked === today ? ' · today' : ''}</T>
-        {days[0].entries.length ? days[0].entries.map(entry => <Line key={entry.key} title={entry.title} note={every(entry.title)} ids={entry.assignedMemberIds} done={entry.completed} members={members} name={name} me={me}
+        {days[0].entries.length ? days[0].entries.map(entry => <Line key={entry.key} title={entry.title} note={noteOf(entry.chore, entry.title)} ids={entry.assignedMemberIds} done={entry.completed} members={members} name={name} me={me}
           chore={entry.chore} canTick={!!entry.chore && canComplete(entry.chore, me)} busy={toggle.busy} onTick={tick} onOpen={setEditing} />)
           : <T size={14} color={C.muted} style={{ paddingHorizontal: 14, paddingBottom: 14 }}>{onlyMine ? 'Nothing for you this day.' : 'No chores this day.'}</T>}
       </View>
@@ -105,7 +108,7 @@ export default function Chores() {
             {isToday ? <T size={11} weight={800} color={C.white} style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: C.blue, overflow: 'hidden' }}>TODAY</T> : null}
             {!day.entries.length ? <T size={13} color="#A0A8B4" style={{ marginLeft: 'auto' }}>No chores</T> : null}
           </View>
-          {day.entries.map(entry => <Line key={entry.key} title={entry.title} note={every(entry.title)} ids={entry.assignedMemberIds} done={entry.completed} members={members} name={name} me={me}
+          {day.entries.map(entry => <Line key={entry.key} title={entry.title} note={noteOf(entry.chore, entry.title)} ids={entry.assignedMemberIds} done={entry.completed} members={members} name={name} me={me}
             chore={entry.chore} canTick={!!entry.chore && canComplete(entry.chore, me)} busy={toggle.busy} onTick={tick} onOpen={setEditing} />)}
         </View>;
       })}
@@ -124,8 +127,8 @@ export default function Chores() {
     {loaded && (all.length || late.length) ? <Button title="Remove all assigned chores" kind="danger" onPress={() => { clear.setError(''); setPopup('clear'); }} /> : null}
 
     {editing ? <Popup title="Edit chore" onClose={() => setEditing(null)}><ChoreEditor chore={editing} members={members} onDone={() => setEditing(null)} /></Popup> : null}
-    {popup ? <Popup title={popup === 'list' ? 'Chore list' : popup === 'clear' ? 'Remove all assigned chores?' : 'Assign chores'} onClose={() => setPopup(null)}>
-      {popup === 'list' ? <ChoreListBody onAssign={() => setPopup('assign')} /> : popup === 'assign' ? <AssignBody members={members} onDone={() => setPopup(null)} /> : <>
+    {popup ? <Popup title={popup === 'list' ? 'Chore list' : popup === 'clear' ? 'Remove all assigned chores?' : popup === 'manual' ? 'Add a chore' : 'Assign chores'} onClose={() => setPopup(null)}>
+      {popup === 'list' ? <ChoreListBody onAssign={() => setPopup('assign')} /> : popup === 'assign' ? <AssignBody members={members} onDone={() => setPopup(null)} /> : popup === 'manual' ? <ManualChoreBody members={members} onDone={() => setPopup(null)} /> : <>
         <T color={C.muted}>The chore chart is cleared for everyone. Your chore list stays, so you can assign again. Finished chores stay in history.</T>
         {clear.error ? <ErrorText>{clear.error}</ErrorText> : null}
         <Button title="Yes, remove all" kind="danger" loading={clear.busy} style={{ borderColor: C.red }} onPress={() => { void clear.submit('/chores/clear'); }} />

@@ -273,3 +273,27 @@ teammate app/API source copies were removed; their history remains in Git.
   run on the server. Manual receipt entry and splitting, including discounts, do work.
 - No browser rendering test was run: this session had no browser tool. The web app is
   served and its API verified, but the new screens were not visually checked live.
+
+## Add a chore yourself (26 November 2026)
+- New manual chore flow: pick the roommates, pick the day from a month calendar, and choose
+  Just once or hand over to the next roommate. A hand-over turn is created only when the
+  current one is ticked done, which is the opposite of the date-driven repeats in
+  `chore_series`; both now exist side by side.
+- Migration 018 adds `handover_member_ids`, `handover_days` and `handover_from` to
+  `chores`, with a unique index on `handover_from` so completing a turn twice cannot
+  create two follow-ups. The columns are additive and nullable.
+- A chore may only sit on a day it is free. The picker crosses out days that chore already
+  occupies, using the chart's own calendar feed so a repeating turn still to come also counts.
+  The server enforces the rule inside the locked transaction and answers 409.
+- 166 backend tests (6 new: manual creation and validation, a full round through three
+  roommates and back, reopen/re-complete, permission to tick, one-chore-one-day, and a
+  hand-over skipping to the first free day), 52 mobile tests, lint and TypeScript all passed.
+- The first two APK builds packaged no JavaScript bundle at all, after a Gradle run was
+  interrupted mid-configure and left `:app:packageRelease` reporting UP-TO-DATE. The build
+  script now clears the release outputs first and fails when the APK has no embedded bundle.
+  The broken APKs were never published; the live download stayed on the working 25 November
+  build until the clean rebuild was verified.
+- 21 live checks passed against the deployed API and real database. Test turns were deleted
+  and the session revoked; the throwaway apartment `MCAH4B` still holds the test members.
+- No browser or device check: this session had no browser tool, so the new screen is verified
+  by tests, types, lint and its presence in the web bundle and APK, but has not been clicked.

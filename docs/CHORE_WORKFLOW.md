@@ -36,6 +36,38 @@ A one-time task has no subsequent turn. The next repeat is visible immediately u
 Its actionable turn appears when the due date arrives and the app syncs; marking a turn done does not bring its next date forward.
 New plans can include all current roommates with **Select all**.
 
+## Add and assign a chore yourself
+
+The chore list and **Assign** share chores out automatically and rotate them by date.
+**+ Add a chore yourself** on Chores is the manual alternative: you write the chore,
+tap the roommates who do it, and pick its day from a month calendar.
+
+Choose **Just once** and everyone tapped shares that single chore. Choose **Moves to
+the next roommate** and the turn passes along the roommates in the order you tapped
+them, shown as numbered badges. The gap between turns is 1 day, 1 week, 2 weeks or
+4 weeks.
+
+A handover turn is created **only when the current one is ticked done**, unlike the
+date-based repeats above. Nothing appears for the next roommate while the current
+turn is still open, so a manually assigned chore cannot pile up twice. Reopening a
+finished turn takes the follow-up back, and completing it again hands it on exactly
+once: a unique index on the originating turn prevents a duplicate. A turn finished
+late dates the next one from the day it was actually done, never in the past.
+
+### One chore, one day
+
+A chore can only go on a day it is free. If "Clean kitchen" is already on 1 December
+for one roommate, that day is crossed out in the calendar and the next roommate must
+be given a different date. Naming a chore reveals the days it already occupies, and
+the chosen day falls back to the first free one. The server enforces the same rule
+and answers 409 for a taken day, so two roommates adding at once cannot collide.
+Deleting a turn frees its day again. Days are only taken for the same chore name:
+different chores can share a day.
+
+A handover also skips to the first free day. With a weekly gap, if the day one week
+on is already taken by that chore, the next roommate's turn moves to the first later
+day that is free.
+
 ## When a roommate joins later
 
 On Chores, the creator sees **New roommates joined** for existing recurring plans

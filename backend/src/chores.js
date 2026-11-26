@@ -13,6 +13,7 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
   }
   const choreFrom = row => ({ id: row.id, title: row.title, assignedTo: row.assigned_to, dueDate: row.due_date, completed: row.completed, createdBy: row.created_by, createdAt: row.created_at, assignedMemberIds: row.assigned_member_ids, assignmentChangedBy: row.assignment_changed_by, assignmentChangedAt: row.assignment_changed_at, assignmentReason: row.assignment_reason,
     regularMemberIds: row.regular_member_ids, points:row.points, nextTurn:nextTurn(row), description: row.description, completedBy: row.completed_by, completedAt: row.completed_at, deletedAt: row.deleted_at, version: row.version,
+    handover: row.handover_member_ids ? { memberIds: row.handover_member_ids, everyDays: row.handover_days } : null,
     repeat: row.series_id ? { id: row.series_id, title: row.series_title, description: row.series_description, points:row.series_points, intervalDays: row.interval_days, intervalMonths: row.interval_months, assignmentMode: row.assignment_mode, rotationMemberIds: row.rotation_member_ids, active: row.series_active, version: row.series_version, nextDueDate: row.series_active ? nextRosterDate(row, today()) ?? null : null } : null });
   const choreSelect = `SELECT c.*, to_char(c.due_date,'YYYY-MM-DD') AS due_date, to_char(s.start_date,'YYYY-MM-DD') AS start_date, to_char(s.generated_through,'YYYY-MM-DD') AS generated_through, s.rotation_offset, s.interval_days, s.interval_months, s.assignment_mode, s.rotation_member_ids, s.active AS series_active, s.version AS series_version, s.title AS series_title, s.description AS series_description, s.points AS series_points
     FROM chores c LEFT JOIN chore_series s ON s.id=c.series_id`;
@@ -187,6 +188,66 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
     if(req.body.requestId!==undefined)return financial(req,res,work);
     res.status(201).json(await transaction(pool,work));
   });
+  // A day is taken when that chore is already on the chart for it, whoever has it.
+  async function dayTaken(client, apartmentId, title, due, exclude = null) {
+    const { rowCount } = await client.query(
+      `SELECT 1 FROM chores WHERE apartment_id=$1 AND lower(title)=lower($2) AND due_date=$3::date AND deleted_at IS NULL AND ($4::uuid IS NULL OR id<>$4)`,
+      [apartmentId, title, due, exclude]);
+    return rowCount > 0;
+  }
+  // A chore a roommate writes and assigns themselves. Without a handover it happens once.
+  // With one, the next roommate in the chosen order gets it only when this turn is ticked done.
+  async function createManualChore(client, req) {
+    const apartmentId = req.session.apartment.id;
+    await client.query('SELECT id FROM apartments WHERE id=$1 FOR UPDATE', [apartmentId]);
+    const title = textField(req.body, 'title', 'Chore name', 120);
+    const description = note(req.body.description);
+    const due = date(req.body.dueDate);
+    if (!due) fail(400, 'Choose the day this chore is due.');
+    const memberIds = await participants(client, apartmentId, req.body.memberIds);
+    if (memberIds.length > 20) fail(400, 'Choose at most 20 roommates for one chore.');
+    const points = pointsValue(req.body.points ?? 1);
+    const repeats = req.body.repeats ?? false;
+    if (typeof repeats !== 'boolean') fail(400, 'Choose whether this chore repeats.');
+    let everyDays = null;
+    if (repeats) {
+      everyDays = req.body.everyDays;
+      if (!Number.isInteger(everyDays) || everyDays < 1 || everyDays > 365) fail(400, 'Choose from 1 to 365 days until the next roommate gets this chore.');
+    }
+    if (await dayTaken(client, apartmentId, title, due)) fail(409, `"${title}" is already on the chart for ${due}. Choose a day it is free.`);
+    // One roommate at a time while it hands over; a one-off can be shared by everyone chosen.
+    const assignees = repeats ? memberIds.slice(0, 1) : memberIds;
+    const id = randomUUID();
+    await client.query(`INSERT INTO chores (id,apartment_id,title,assigned_to,due_date,created_by,assigned_member_ids,description,regular_member_ids,points,handover_member_ids,handover_days)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7,$9,$10,$11)`,
+      [id, apartmentId, title, assignees[0], due, req.session.member.id, assignees, description, points, repeats ? memberIds : null, everyDays]);
+    return resultChore(client, id);
+  }
+  app.post('/chores/manual', authenticate, async (req, res) => {
+    const work = client => createManualChore(client, req);
+    if (req.body?.requestId !== undefined) return financial(req, res, work);
+    res.status(201).json(await transaction(pool, work));
+  });
+  // The next roommate gets a handover chore only once this turn is done. Reopening the turn
+  // takes the follow-up back, so nobody keeps a chore they were handed by mistake.
+  async function moveHandover(client, req, chore, completed) {
+    if (!completed) {
+      await client.query('DELETE FROM chores WHERE handover_from=$1 AND NOT completed', [chore.id]);
+      return;
+    }
+    const order = chore.handover_member_ids;
+    // An unknown assignee (temporary cover) starts the order again rather than skipping ahead.
+    const next = order[(order.indexOf(chore.assigned_to) + 1) % order.length];
+    const base = chore.due_date && chore.due_date > today() ? chore.due_date : today();
+    let due = addDays(base, chore.handover_days);
+    for (let i = 0; i < 366 && await dayTaken(client, chore.apartment_id, chore.title, due, chore.id); i += 1) due = addDays(due, 1);
+    const id = randomUUID();
+    const { rowCount } = await client.query(`INSERT INTO chores (id,apartment_id,title,assigned_to,due_date,created_by,assigned_member_ids,description,regular_member_ids,points,handover_member_ids,handover_days,handover_from)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$7,$9,$10,$11,$12)
+      ON CONFLICT (handover_from) WHERE handover_from IS NOT NULL DO NOTHING`,
+      [id, chore.apartment_id, chore.title, next, due, chore.created_by, [next], chore.description, chore.points, order, chore.handover_days, chore.id]);
+    if (rowCount) await activity(client, req, id, 'assignment', `Next turn after "${chore.title}" was done.`, [next]);
+  }
   const batchTitles=body=>{
     if(!Array.isArray(body?.titles) || !body.titles.length || body.titles.length>20)fail(400,'Choose between 1 and 20 chores.');
     const titles=body.titles.map(title=>textField({title},'title','Chore name',120));
@@ -302,6 +363,7 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
       if(chore.completed!==req.body.completed){
         await client.query('UPDATE chores SET completed=$1,completed_by=$2,completed_at=CASE WHEN $1 THEN now() ELSE NULL END,version=version+1 WHERE id=$3',[req.body.completed,req.body.completed?req.session.member.id:null,chore.id]);
         await activity(client,req,chore.id,req.body.completed?'completed':'reopened',message);
+        if(chore.handover_member_ids)await moveHandover(client,req,chore,req.body.completed);
       }
       return resultChore(client,chore.id);
     });

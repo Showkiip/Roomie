@@ -44,6 +44,9 @@ Photos are not stored. Details: [docs/RECEIPTS.md](docs/RECEIPTS.md).
   cover the day before, due day and overdue follow-ups, and open the relevant calendar date.
   More tools > Notifications opens your inbox. Phone alerts use the mobile app;
   supported browsers can show alerts while Roomie stays open. Use **Test notification** to check permission and delivery.
+- **Add a chore yourself:** pick the roommates, pick the day from a calendar, and choose
+  Just once or Moves to the next roommate. A handover turn appears only when the current one
+  is ticked done, and one chore can only sit on a day it is free.
 - **Chores:** recurring plans with fair rotation or fixed owners, effort points, sick/away cover,
   comments, nudges and a 30-day scorecard. Optional AI chore-plan drafts (OpenAI key).
   See [docs/CHORE_WORKFLOW.md](docs/CHORE_WORKFLOW.md).

@@ -177,6 +177,123 @@ describe('main screen actions', { concurrency: false }, () => {
     assert.equal((await request('/chore-list', { method: 'POST', body: { title: 'Windows', repeat: 'monthly' } })).body.item.repeat, 'monthly');
     assert.equal((await request(`/chore-list/${item.id}`, { method: 'PATCH', body: {} })).status, 400);
   });
+  it('adds a chore by hand for the roommates the user chooses', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const add = (body, token) => post('/chores/manual', body, token);
+    assert.equal((await add({ title: 'Water plants', memberIds: [kim.member.id], dueDate: day }, null)).status, 401);
+    assert.equal((await add({ title: '', memberIds: [kim.member.id], dueDate: day })).status, 400);
+    assert.equal((await add({ title: 'Water plants', memberIds: [], dueDate: day })).status, 400);
+    assert.equal((await add({ title: 'Water plants', memberIds: [kim.member.id] })).status, 400);
+    assert.equal((await add({ title: 'Water plants', memberIds: [outsider.member.id], dueDate: day })).status, 400);
+    const once = await add({ title: 'Water plants', memberIds: [kim.member.id, lee.member.id], dueDate: day });
+    assert.equal(once.status, 201);
+    // A one-off is shared by everyone chosen and never hands over.
+    assert.deepEqual(once.body.chore.assignedMemberIds, [kim.member.id, lee.member.id]);
+    assert.equal(once.body.chore.handover, null);
+    assert.ok((await request('/chores', { token: lee.token })).body.chores.some(c => c.id === once.body.chore.id));
+    assert.equal((await request('/chores', { token: outsider.token })).body.chores.length, 0);
+  });
+  it('rejects a repeat without a sensible gap and refuses a day-based repeat as well', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const bad = value => post('/chores/manual', { title: `Gap ${value}`, memberIds: [kim.member.id], dueDate: day, repeats: true, everyDays: value });
+    for (const value of [0, -1, 366, 1.5, '7', null]) assert.equal((await bad(value)).status, 400, `everyDays ${value}`);
+    assert.equal((await post('/chores/manual', { title: 'Repeats?', memberIds: [kim.member.id], dueDate: day, repeats: 'yes' })).status, 400);
+    assert.equal((await bad(1)).status, 201);
+  });
+  it('hands a repeating chore to the next roommate only once its turn is ticked done', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const order = [sam, kim, lee].map(s => s.member.id);
+    const created = await post('/chores/manual', { title: 'Mop hallway', memberIds: order, dueDate: day, repeats: true, everyDays: 7 });
+    assert.equal(created.status, 201);
+    const first = created.body.chore;
+    // The first turn belongs to the first roommate alone, with the whole order recorded.
+    assert.deepEqual(first.assignedMemberIds, [order[0]]);
+    assert.deepEqual(first.handover, { memberIds: order, everyDays: 7 });
+    const mops = async token => (await request('/chores', { token })).body.chores.filter(c => c.title === 'Mop hallway');
+    // Nothing is waiting for the next roommate until this turn is done.
+    assert.equal((await mops()).length, 1);
+    const tick = (id, completed, token) => request(`/chores/${id}`, { method: 'PATCH', body: { completed }, token });
+    assert.equal((await tick(first.id, true)).status, 200);
+    let turns = await mops(kim.token);
+    assert.equal(turns.length, 2);
+    const second = turns.find(c => c.id !== first.id);
+    assert.deepEqual(second.assignedMemberIds, [order[1]]);
+    assert.equal(second.dueDate, new Date(Date.parse(`${day}T12:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10));
+    assert.deepEqual(second.handover, { memberIds: order, everyDays: 7 });
+    // Reopening the finished turn takes the follow-up back.
+    assert.equal((await tick(first.id, false)).status, 200);
+    assert.equal((await mops()).length, 1);
+    // Completing it again hands it on exactly once, never twice.
+    await tick(first.id, true);
+    await tick(first.id, false);
+    await tick(first.id, true);
+    turns = await mops();
+    assert.equal(turns.length, 2);
+    // The round continues through the order and starts again at the first roommate.
+    const third = turns.find(c => c.id !== first.id);
+    assert.equal((await tick(third.id, true, kim.token)).status, 200);
+    const fourth = (await mops()).find(c => ![first.id, third.id].includes(c.id));
+    assert.deepEqual(fourth.assignedMemberIds, [order[2]]);
+    assert.equal((await tick(fourth.id, true, lee.token)).status, 200);
+    const fifth = (await mops()).find(c => ![first.id, third.id, fourth.id].includes(c.id));
+    assert.deepEqual(fifth.assignedMemberIds, [order[0]]);
+    assert.ok(fifth.dueDate > fourth.dueDate);
+    // The chart reads the calendar, so every turn has to show up there, tickable.
+    const month = day.slice(0, 7);
+    const feed = (await request(`/chores/calendar?month=${month}`)).body.entries.filter(e => e.title === 'Mop hallway');
+    assert.ok(feed.length >= 1);
+    assert.ok(feed.every(e => e.chore && !e.projected));
+    assert.ok(feed.every(e => e.chore.handover.everyDays === 7));
+
+  });
+  it('keeps a handover chore out of a roommate\'s hands until they are next in the order', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const created = await post('/chores/manual', { title: 'Sort recycling', memberIds: [kim.member.id, lee.member.id], dueDate: day, repeats: true, everyDays: 2 });
+    const turn = created.body.chore;
+    // Lee is in the order but has no turn yet, so cannot tick Kim's turn off.
+    assert.equal((await request(`/chores/${turn.id}`, { method: 'PATCH', body: { completed: true }, token: lee.token })).status, 403);
+    assert.equal((await request(`/chores/${turn.id}`, { method: 'PATCH', body: { completed: true }, token: kim.token })).status, 200);
+    const next = (await request('/chores')).body.chores.filter(c => c.title === 'Sort recycling').find(c => c.id !== turn.id);
+    assert.deepEqual(next.assignedMemberIds, [lee.member.id]);
+    assert.equal((await request(`/chores/${next.id}`, { method: 'PATCH', body: { completed: true }, token: lee.token })).status, 200);
+  });
+  it('keeps one chore to one day, so every turn has its own date', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const next = new Date(Date.parse(`${day}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+    const add = (body) => post('/chores/manual', { title: 'Clean kitchen', ...body });
+    assert.equal((await add({ memberIds: [sam.member.id], dueDate: day })).status, 201);
+    // The same chore cannot go on a day it already sits on, for anybody.
+    const clash = await add({ memberIds: [kim.member.id], dueDate: day });
+    assert.equal(clash.status, 409);
+    assert.match(clash.body.error, /already on the chart/);
+    assert.equal((await add({ memberIds: [sam.member.id], dueDate: day })).status, 409);
+    // A different day is free, and a different chore may share the day.
+    assert.equal((await add({ memberIds: [kim.member.id], dueDate: next })).status, 201);
+    assert.equal((await post('/chores/manual', { title: 'Clean bathroom', memberIds: [lee.member.id], dueDate: day })).status, 201);
+    // Only the two kitchen turns exist, on their own days, with the roommates chosen by hand.
+    const kitchen = (await request('/chores')).body.chores.filter(c => c.title === 'Clean kitchen');
+    assert.deepEqual(kitchen.map(c => [c.dueDate, c.assignedMemberIds[0]]).sort((a, b) => a[0].localeCompare(b[0])),
+      [[day, sam.member.id], [next, kim.member.id]]);
+    // Freeing the day by deleting the turn makes it available again.
+    const [first] = kitchen.filter(c => c.dueDate === day);
+    assert.equal((await request(`/chores/${first.id}`, { method: 'DELETE' })).status, 204);
+    assert.equal((await add({ memberIds: [lee.member.id], dueDate: day })).status, 201);
+  });
+  it('hands a chore to the next roommate on the first day it is free', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const plus = days => new Date(Date.parse(`${day}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+    // A turn already sits on the day the handover would land on, and on the day after it.
+    assert.equal((await post('/chores/manual', { title: 'Hoover stairs', memberIds: [lee.member.id], dueDate: plus(7) })).status, 201);
+    assert.equal((await post('/chores/manual', { title: 'Hoover stairs', memberIds: [lee.member.id], dueDate: plus(8) })).status, 201);
+    const created = await post('/chores/manual', { title: 'Hoover stairs', memberIds: [sam.member.id, kim.member.id], dueDate: day, repeats: true, everyDays: 7 });
+    assert.equal(created.status, 201);
+    await request(`/chores/${created.body.chore.id}`, { method: 'PATCH', body: { completed: true } });
+    const turns = (await request('/chores')).body.chores.filter(c => c.title === 'Hoover stairs');
+    const handed = turns.find(c => c.assignedMemberIds[0] === kim.member.id);
+    // Day 7 and day 8 were taken, so Kim's turn skips to the first free day.
+    assert.equal(handed.dueDate, plus(9));
+    assert.equal(turns.filter(c => c.dueDate === plus(7)).length, 1);
+  });
   it('clears the whole chore chart but keeps the list and finished turns', async () => {
     const day = new Date().toISOString().slice(0, 10);
     const ids = [sam, kim, lee].map(s => s.member.id);

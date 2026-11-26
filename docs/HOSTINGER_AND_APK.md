@@ -55,7 +55,38 @@ through hPanel; do not replace an existing website or install a background Node
 daemon through shared-hosting SSH. Deploy from source rather than manually editing
 the managed `public_html`, `hbuilds` or `nodejs` output folders.
 
-### Current managed deployment (26 November 2026)
+### Current managed deployment (26 November 2026, chores update)
+
+Adds **+ Add a chore yourself**: manual assignment, a calendar date picker, hand-over
+on completion and the one-chore-one-day rule. Managed build
+`01a21750-ab96-7202-b7f1-e2d4860418ea`, archive `roomie_20261126_chores.zip`
+(28,797,342 bytes). Migration 018 added the hand-over columns and the unique index on
+the originating turn. The existing database was reused and its data untouched.
+
+Live verification passed 21 checks against the public API and real database: a one-off
+chore shared by two chosen roommates, a hand-over chore starting with the first
+roommate, the order and gap stored, a 409 for a day that chore already has, a
+different chore sharing that day, a rejected gap of 0, no turn waiting before the
+current one is done, the follow-up created for the next roommate a week on, reopening
+taking the follow-up back, completing repeatedly never duplicating it, and the turns
+appearing on the month calendar as tickable entries. Test turns were deleted and the
+session revoked afterwards.
+
+The published APK is rebuilt and is byte-identical to the signed local build
+(`2dcbbed01aa701056840bc158c32ccc9257b7060c5fe548b34bfae11a3edb0ef`), replacing
+`b1e1414c…`. Teammates need to reinstall it to get this screen.
+
+**Two earlier attempts produced an APK with no `assets/index.android.bundle` in it,
+which installs but cannot start.** A Gradle run interrupted mid-configure left its
+incremental state inconsistent, so `:app:packageRelease` reported UP-TO-DATE and
+packaged the app without the JavaScript the build had just regenerated.
+`scripts/build-test-apk.mjs` now removes the release APK and packaged resources
+before building, and **fails** if the finished APK has no embedded bundle, rather than
+writing out an installer that cannot launch. Recovering needed
+`./gradlew :app:clean` in `mobile/android` before rebuilding. Never publish an APK
+from an interrupted build without checking its bundle.
+
+### Previous managed deployment (26 November 2026, new design)
 
 The new Roomie design is live: the weekly chore chart with a day and frequency per
 chore, the month calendar, clearing the chart, shopping item units, roommates added
