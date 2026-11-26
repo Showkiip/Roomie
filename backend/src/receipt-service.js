@@ -109,16 +109,11 @@ export async function readHouseholdReceipt(image, currency) {
 },
     }),
   });
-if (!response.ok) {
-  const errorBody = await response.text();
-
-  console.error('[Gemini] HTTP status:', response.status);
-  console.error('[Gemini] API response:', errorBody);
-
-  throw new Error(
-    `Gemini receipt scanning failed: HTTP ${response.status}`
-  );
-}
+  if (!response.ok) {
+    // Log the status only: the provider body can repeat receipt contents.
+    console.error('Receipt provider request failed with status', response.status);
+    throw Error('Receipt service unavailable. Try again or enter items manually.');
+  }
   const result = await response.json();
   const lastOutput = result.steps?.filter(step => step.type === 'model_output').at(-1);
   const output = lastOutput?.content?.filter(part => part.type === 'text').map(part => part.text).join('');

@@ -55,7 +55,55 @@ through hPanel; do not replace an existing website or install a background Node
 daemon through shared-hosting SSH. Deploy from source rather than manually editing
 the managed `public_html`, `hbuilds` or `nodejs` output folders.
 
-### Current managed deployment (16 November 2026)
+### Current managed deployment (26 November 2026)
+
+The new Roomie design is live: the weekly chore chart with a day and frequency per
+chore, the month calendar, clearing the chart, shopping item units, roommates added
+by name and receipt-level discounts. The existing Neon database was reused and its
+data was not reset; migrations 013-017 applied at startup and added the
+`chore_list_items` table and the fund-closing, added-roommate, weekday and repeat
+columns.
+
+Managed build: `01a21728-97cc-7024-b2c8-d34237c7469f`, Node 22 / Express, source
+commit `df94960c4d1adec7fc6dc746fd181098d043de4a` plus a fix restoring the
+non-leaking receipt provider error message. Uploaded archive
+`roomie_20261126_live.zip` (28,787,800 bytes, generated as
+`build/hostinger/roomie-hostinger.zip` with `--include-test-apk`).
+
+Deployment used the public Hostinger API rather than hPanel: `POST
+/api/hosting/v1/files/upload-urls` for TUS upload credentials, a TUS upload of the
+archive to `public_html`, then `POST
+/api/hosting/v1/accounts/{username}/websites/{domain}/nodejs/builds` with
+`source_type: archive`. Build settings were confirmed first through
+`nodejs/builds/settings/from-archive`, which auto-detected the same Express/Node 22
+settings already in use. Build, publish and restart took 17 seconds.
+
+Live verification passed 37 checks against the public API and the real database:
+create/join/session restore and revoke, a roommate added by name showing as pending,
+a chore list with weekday and daily/weekly/fortnightly/monthly frequency, changing a
+chore's day and frequency, rejecting an invalid frequency, assigning the whole list
+as a rotating chart across three roommates, clearing the chart while keeping the
+list, the month calendar for two months, shopping items with free-text units and
+priority shared between roommates, a receipt split with a receipt-level discount,
+rejection of a mismatched printed total, resulting money balances, web deep links,
+the hashed bundle, favicon and 404 handling. The published APK download is
+byte-identical to the signed local build
+(`b1e1414cb0a1bfc173956b538690487e13f6d84b16c0cb54fe5539dac9a23ba6`), so the
+25 November APK with the new design is now the public download.
+
+One throwaway apartment remains in the live database from this verification:
+"ZZ deploy check 2026-11-26T09:23", invite code `MCAH4B`, with five test members
+and one 9.00 EUR test expense. Its chores, chore list and shopping items were
+deleted and its sessions revoked. The API has no apartment-delete route, so
+removing the row needs a direct database query. No existing apartment was touched.
+
+Startup logs one platform error, "App did not call listen() within 3 seconds",
+because migrations run before `listen()`; the server then binds normally and
+health has been stable since. `pg` also warns that `sslmode=require` in
+`DATABASE_URL` is currently treated as `verify-full` and will change meaning in
+pg v9; set `sslmode=verify-full` explicitly before that upgrade.
+
+### Previous managed deployment (16 November 2026)
 
 The Roomie website was missing from the hosting account, so the APK could not
 reach its configured HTTPS API even though the existing Neon database was still

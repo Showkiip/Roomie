@@ -240,3 +240,36 @@ teammate app/API source copies were removed; their history remains in Git.
 - Chores, Money, shared funds and receipt drafts are now implemented; events and announcements remain future work.
 - Physical-device Shopping interaction and sharing between two native devices remain to verify.
 - Private-key recovery is implemented. Recovery without a saved key, duplicate-member cleanup and invite-code rotation remain prototype limitations.
+
+## Live deployment of the new design (26 November 2026)
+- Backend tests failed before deployment: the `smart_receipt_updated` commit returned
+  `discounts` from `/receipts/scan` without updating the scan test, and replaced the
+  provider error with one that logged the raw provider body and threw
+  `Gemini receipt scanning failed: HTTP <status>`. The thrown message reached the
+  client, so provider status detail leaked through the API.
+- Restored the non-leaking `Receipt service unavailable` error and kept a status-only
+  server log. Updated the scan test to assert the new `discounts` field, that a
+  discount's name is trimmed, and that a zero-amount discount is rejected.
+- 160 backend tests, 52 mobile tests, mobile lint and TypeScript all passed afterwards.
+- Migrations 013-017 are additive (new nullable columns, one new table, one NOT NULL
+  column with a default) and run in a single transaction under an advisory lock, so
+  they upgraded the live database without touching existing rows.
+- Deployed `roomie_20261126_live.zip` through the Hostinger API (TUS upload, then a
+  Node.js archive build). Build, publish and restart completed in 17 seconds and the
+  served bundle hash matches the local export.
+- 37 live checks passed against the public API and real database, covering onboarding,
+  roommates added by name, the chore list's day and frequency, assigning and clearing
+  the chart, the month calendar, shopping units, receipt discounts, money balances,
+  web deep links and the APK download. Details in
+  `build/hostinger/live-verification-20261126.json`.
+- The direct production-database connection used by earlier sessions was blocked in
+  this environment, so test data was removed through the API instead. The API has no
+  apartment-delete route, so apartment "ZZ deploy check 2026-11-26T09:23" (invite code
+  `MCAH4B`) remains with five test members and one 9.00 EUR test expense. Its chores,
+  chore list and shopping items were deleted and its sessions revoked.
+- Smart AI receipt scanning is still off live: the Hostinger environment has
+  `DATABASE_URL`, `NODE_ENV`, `TRUST_PROXY_HOPS` and `RECEIPT_PROVIDER` but no
+  `GEMINI_API_KEY` or `OPENAI_API_KEY`, so the updated discount-aware scanner cannot
+  run on the server. Manual receipt entry and splitting, including discounts, do work.
+- No browser rendering test was run: this session had no browser tool. The web app is
+  served and its API verified, but the new screens were not visually checked live.

@@ -119,9 +119,14 @@ describe('household features with PostgreSQL', { concurrency: false }, () => {
     const image = 'data:image/jpeg;base64,YQ==';
     const expensesBefore = (await request('/money')).body.expenses.length;
     assert.equal((await post('/receipts/scan', { image: 'https://example.com/receipt' })).status, 400);
-    assert.deepEqual((await post('/receipts/scan', { image })).body, scanResult);
+    assert.deepEqual((await post('/receipts/scan', { image })).body, { ...scanResult, discounts: [] });
     scanResult = { ...scanResult, store: '  Our local market  ' };
     assert.equal((await post('/receipts/scan', { image })).body.store, 'Our local market');
+    scanResult = { ...scanResult, discounts: [{ name: '  Store coupon  ', amountMinor: 20 }] };
+    assert.deepEqual((await post('/receipts/scan', { image })).body.discounts, [{ name: 'Store coupon', amountMinor: 20 }]);
+    scanResult = { ...scanResult, discounts: [{ name: 'Bad', amountMinor: 0 }] };
+    assert.equal((await post('/receipts/scan', { image })).status, 400);
+    scanResult = { currency: 'EUR', totalMinor: 150, items: [{ name: 'Milk', amountMinor: 150 }], store: 'Our local market' };
     assert.equal((await request('/money')).body.expenses.length, expensesBefore);
     scanResult = { ...scanResult, currency: 'CZK' };
     assert.equal((await post('/receipts/scan', { image })).status, 400);
