@@ -5,7 +5,7 @@ import { useHousehold } from '../../context/household';
 import { useFormAction } from '../../hooks/use-resource';
 import type { Member } from '../../lib/api';
 import { localDate, type ChoreCalendarFeed } from '../../lib/household';
-import { calendarDays, shiftCalendarMonth } from '../../lib/calendar';
+import { calendarWeeks, shiftCalendarMonth } from '../../lib/calendar';
 import { Button, Chips, ErrorText, Input, Label, MemberAvatar, T } from './kit';
 import { Glyph } from './icons';
 import { C } from './theme';
@@ -17,7 +17,6 @@ const TURNS = [
   { days: 14, label: '2 weeks', every: '2 weeks later' },
   { days: 28, label: '4 weeks', every: '4 weeks later' },
 ] as const;
-const cell = '14.285714%';
 
 const shift = (date: string, days: number) => {
   const value = new Date(`${date}T12:00:00Z`);
@@ -126,19 +125,19 @@ export function ManualChoreBody({ members, onDone }: { members: Member[]; onDone
         <T size={16} weight={800} style={{ flex: 1, textAlign: 'center' }}>{new Date(`${month}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</T>
         <Arrow label="Next month" onPress={() => setMonth(shiftCalendarMonth(`${month}-01`, 1).slice(0, 7))} />
       </View>
-      <View style={{ flexDirection: 'row' }}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <T key={i} size={12} weight={700} color={C.muted} style={{ width: cell, textAlign: 'center' }}>{d}</T>)}</View>
-      {loading ? <ActivityIndicator color={C.blue} style={{ marginVertical: 24 }} /> : <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{calendarDays(month).map((date, index) => {
-        if (!date || !date.startsWith(month)) return <View key={index} style={{ width: cell, height: 44 }} />;
+      <View style={{ flexDirection: 'row' }}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <T key={i} size={12} weight={700} color={C.muted} style={{ flex: 1, textAlign: 'center' }}>{d}</T>)}</View>
+      {loading ? <ActivityIndicator color={C.blue} style={{ marginVertical: 24 }} /> : <View>{calendarWeeks(month).map((week, row) => <View key={row} style={{ flexDirection: 'row' }}>{week.map((date, index) => {
+        if (!date || !date.startsWith(month)) return <View key={index} style={{ flex: 1, height: 44 }} />;
         const busy = taken.has(date), past = date < today, on = date === day;
         return <Pressable key={date} accessibilityRole="button" accessibilityState={{ selected: on, disabled: save.busy }} aria-selected={on} disabled={save.busy}
           accessibilityLabel={`${longDate(date)}${busy ? `, already has ${clean}` : past ? ', already gone' : ''}`} onPress={() => pick(date)}
-          style={{ width: cell, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+          style={{ flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' }}>
           <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.blue : busy ? C.soft : 'transparent', borderWidth: date === today && !on ? 1.5 : 0, borderColor: C.blueEdge }}>
             <T size={14} weight={on ? 800 : 500} color={on ? C.white : busy || past ? '#B4BBC6' : C.ink}
               style={busy ? { textDecorationLine: 'line-through' } : undefined}>{Number(date.slice(-2))}</T>
           </View>
         </Pressable>;
-      })}</View>}
+      })}</View>)}</View>}
       <T size={12} color={C.muted}>{clean ? `Crossed-out days already have “${clean}”. Each roommate's turn gets its own day.` : 'Name the chore to see which days it is already on.'}</T>
     </View>
     {movedFrom ? <T size={13} weight={600} color={C.amberDeep}>“{clean}” is already on {shortDate(movedFrom)}, so {shortDate(day)} is used instead.</T> : null}

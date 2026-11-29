@@ -19,6 +19,13 @@ export function calendarDays(month: string): (string | null)[] {
   });
 }
 
+// Six rows of seven. One wrapping row sized every cell at 1/7 of the width, and Android
+// rounds each cell up to a whole pixel, so the seventh day wrapped onto a line of its own.
+export function calendarWeeks(month: string): (string | null)[][] {
+  const days = calendarDays(month);
+  return Array.from({ length: 6 }, (_, week) => days.slice(week * 7, week * 7 + 7));
+}
+
 export function shiftCalendarMonth(value: string, offset: number) {
   const date = parse(value);
   if (!Number.isInteger(offset)) throw Error('Invalid month offset.');

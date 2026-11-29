@@ -1,12 +1,10 @@
 import { Pressable, View } from 'react-native';
 import type { Member } from '../../lib/api';
 import type { CalendarChore } from '../../lib/household';
-import { calendarDays, shiftCalendarMonth } from '../../lib/calendar';
+import { calendarWeeks, shiftCalendarMonth } from '../../lib/calendar';
 import { T } from './kit';
 import { Glyph } from './icons';
 import { C, memberColors } from './theme';
-
-const cell = '14.285714%';
 
 // A month of chores: each day shows who has something to do, coloured like their avatar.
 export function MonthChart({ selected, today, entries, members, me, onSelect }: { selected: string; today: string; entries: CalendarChore[]; members: Member[]; me: string; onSelect: (date: string) => void }) {
@@ -21,16 +19,16 @@ export function MonthChart({ selected, today, entries, members, me, onSelect }: 
       <T size={17} weight={800} accessibilityRole="header" style={{ flex: 1, textAlign: 'center' }}>{title}</T>
       <Arrow label="Next month" onPress={() => onSelect(shiftCalendarMonth(selected, 1))} />
     </View>
-    <View style={{ flexDirection: 'row' }}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <T key={i} size={12} weight={700} color={C.muted} style={{ width: cell, textAlign: 'center' }}>{d}</T>)}</View>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{calendarDays(month).map((date, index) => {
-      if (!date) return <View key={index} style={{ width: cell, height: 58 }} />;
+    <View style={{ flexDirection: 'row' }}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <T key={i} size={12} weight={700} color={C.muted} style={{ flex: 1, textAlign: 'center' }}>{d}</T>)}</View>
+    <View>{calendarWeeks(month).map((week, row) => <View key={row} style={{ flexDirection: 'row' }}>{week.map((date, index) => {
+      if (!date) return <View key={index} style={{ flex: 1, height: 58 }} />;
       const inMonth = date.startsWith(month), list = inMonth ? byDate.get(date) ?? [] : [];
       const on = date === selected, isToday = date === today;
       const people = [...new Set(list.flatMap(e => e.assignedMemberIds))];
       const open = list.filter(e => !e.completed).length;
       return <Pressable key={date} accessibilityRole="button" accessibilityState={{ selected: on }} aria-selected={on}
         accessibilityLabel={`${date}, ${list.length ? `${list.length} chore${list.length > 1 ? 's' : ''}${open ? `, ${open} not done` : ', all done'}` : 'no chores'}`}
-        onPress={() => onSelect(date)} style={{ width: cell, height: 58, alignItems: 'center', paddingTop: 3, gap: 3, borderRadius: 12, backgroundColor: on ? C.blueSoft : 'transparent' }}>
+        onPress={() => onSelect(date)} style={{ flex: 1, height: 58, alignItems: 'center', paddingTop: 3, gap: 3, borderRadius: 12, backgroundColor: on ? C.blueSoft : 'transparent' }}>
         <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: isToday ? C.blue : 'transparent' }}>
           <T size={14} weight={on || isToday ? 800 : 500} color={isToday ? C.white : inMonth ? C.ink : '#B4BBC6'}>{Number(date.slice(-2))}</T>
         </View>
@@ -40,7 +38,7 @@ export function MonthChart({ selected, today, entries, members, me, onSelect }: 
         </View>
         {list.length && !open ? <Glyph name="check" size={10} color={C.teal} width={3} /> : null}
       </Pressable>;
-    })}</View>
+    })}</View>)}</View>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{members.map(m => <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
       <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color(m.id)[2] }} /><T size={12} color={C.muted}>{m.id === me ? 'You' : m.displayName}</T>
     </View>)}</View>
