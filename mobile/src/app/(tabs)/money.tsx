@@ -23,7 +23,6 @@ export default function MoneyScreen() {
   const [popup, setPopup] = useState<View_>(null);
   const close = useCallback(() => setPopup(null), []);
   const pay = useFormAction(refresh, true);
-  const currencyAction = useFormAction(async () => { await refresh(); setPopup(null); });
   const pending = usePendingActions(async () => { await refresh(); });
   if (!session) return null;
   const me = session.member.id;
@@ -43,7 +42,7 @@ export default function MoneyScreen() {
   return <Page compact>
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
       <Title size={22}>Money</Title>
-      <Pressable accessibilityRole="button" accessibilityLabel="Change currency" onPress={() => { currencyAction.setError(''); setPopup({ kind: 'currency' }); }} style={{ minHeight: 34, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, justifyContent: 'center' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Change currency" onPress={() => setPopup({ kind: 'currency' })} style={{ minHeight: 34, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, justifyContent: 'center' }}>
         <T size={13} weight={700}>{currencyInfo(currency).sign} {currency}</T>
       </Pressable>
     </View>
@@ -89,16 +88,8 @@ export default function MoneyScreen() {
     </> : null}
 
     {popup ? <Popup title={title} onClose={close}>
-      {popup.kind === 'currency' ? <>
-        {Object.entries(CURRENCIES).map(([code, info]) => <Pressable key={code} accessibilityRole="button" accessibilityLabel={info.label} accessibilityState={{ selected: code === currency, disabled: currencyAction.busy }} disabled={currencyAction.busy}
-          onPress={() => { if (code === currency) close(); else void currencyAction.submit('/apartment/currency', { currency: code }, 'PATCH'); }}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: code === currency ? C.teal : C.line, backgroundColor: code === currency ? C.tealSoft : C.white }}>
-          <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: C.hairline, alignItems: 'center', justifyContent: 'center' }}><T weight={800}>{info.sign}</T></View>
-          <T weight={700} style={{ flex: 1 }}>{info.label}</T><T color={C.muted}>{code}</T>
-        </Pressable>)}
-        <T size={14} color={C.muted}>This changes the symbol for everyone. Amounts are not converted.</T>
-        {currencyAction.error ? <ErrorText>{currencyAction.error}</ErrorText> : null}
-      </> : popup.kind === 'alone' ? <>
+      {popup.kind === 'currency' ? <CurrencyBody currency={currency} onDone={close} />
+ : popup.kind === 'alone' ? <>
         <T color={C.muted}>You’re the only one here. Share your code first.</T>
         <Button title="Show code" onPress={() => setPopup({ kind: 'apartment' })} />
       </> : popup.kind === 'apartment' ? <ApartmentBody onClose={close} />
@@ -150,4 +141,42 @@ function JarIcon({ share }: { share: number }) {
     <Path d="M17 3v4" stroke="#B45309" strokeWidth={1.6} strokeLinecap="round" />
     <Path d="M9 25c0-1.5 1-2.5 2.5-2.5" fill="none" stroke="#FFFFFF" strokeWidth={1.6} strokeLinecap="round" opacity={0.9} />
   </Svg>;
+}
+
+// Pick a currency, see today's rate, then convert every amount in Money to it.
+function CurrencyBody({ currency, onDone }: { currency: string; onDone: () => void }) {
+  const { request } = useSession();
+  const { refresh, say } = useHousehold();
+  const [target, setTarget] = useState('');
+  const [quote, setQuote] = useState<{ rate: number; source: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const rateText = (rate: number) => `1 ${currency} = ${rate >= 1 ? rate.toFixed(2) : rate.toFixed(4)} ${target}`;
+  const pick = (code: string) => {
+    if (code === currency) return onDone();
+    setTarget(code); setQuote(null); setError(''); setBusy(true);
+    request<{ rate: number; source: string }>(`/exchange-rate?to=${code}`).then(setQuote, e => setError(e instanceof Error ? e.message : 'Could not get the exchange rate.')).finally(() => setBusy(false));
+  };
+  const convert = () => {
+    setBusy(true); setError('');
+    request<{ rate: number }>('/apartment/currency', { method: 'PATCH', body: { currency: target } })
+      .then(async result => { await refresh(); say(`Converted to ${target} at ${rateText(result.rate)}`); onDone(); })
+      .catch(e => { setError(e instanceof Error ? e.message : 'Could not change the currency.'); setBusy(false); });
+  };
+  return <>
+    {Object.entries(CURRENCIES).map(([code, info]) => {
+      const on = code === (target || currency);
+      return <Pressable key={code} accessibilityRole="button" accessibilityLabel={info.label} accessibilityState={{ selected: on, disabled: busy }} disabled={busy} onPress={() => pick(code)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 18, borderWidth: 1, borderColor: on ? C.teal : C.line, backgroundColor: on ? C.tealSoft : C.white }}>
+        <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: C.hairline, alignItems: 'center', justifyContent: 'center' }}><T weight={700}>{info.sign}</T></View>
+        <T weight={700} style={{ flex: 1 }}>{info.label}</T><T color={C.muted}>{code === currency ? 'Now' : code}</T>
+      </Pressable>;
+    })}
+    {target && quote ? <View style={{ gap: 6, padding: 14, borderRadius: 16, backgroundColor: C.tealSoft }}>
+      <T size={18} weight={700} color={C.tealDeep}>{rateText(quote.rate)}</T>
+      <T size={13} color={C.tealDeep}>{quote.source === 'live' ? "Today's exchange rate." : 'Today’s rate could not be loaded, so an approximate rate is used.'} Every bill, balance, receipt and the party jar are converted for everyone.</T>
+    </View> : target && busy ? <T size={14} color={C.muted}>Getting today’s rate…</T> : <T size={14} color={C.muted}>Choose a currency to see today’s rate. All amounts are converted.</T>}
+    {error ? <ErrorText>{error}</ErrorText> : null}
+    {target && quote ? <Button title={`Convert to ${target}`} kind="teal" loading={busy} onPress={convert} /> : null}
+  </>;
 }

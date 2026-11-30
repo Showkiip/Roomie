@@ -9,7 +9,7 @@ import { localDate } from '../../lib/household';
 import { canComplete } from '../../lib/chores';
 import { chartDays, leftOver, monthsOf, REPEATS, type Repeat, weekDates } from '../../lib/chore-view';
 import { ChoreEditor } from '../../components/roomie/chore-editor';
-import { assignAll, ChoreListBody } from '../../components/roomie/chore-list';
+import { AssignChoreBody, ChoreListBody } from '../../components/roomie/chore-list';
 import { MonthChart } from '../../components/roomie/month-chart';
 import { ErrorText, MemberAvatar, Page, Popup, T, Title } from '../../components/roomie/kit';
 import { Glyph } from '../../components/roomie/icons';
@@ -26,7 +26,7 @@ type Row = { key: string; title: string; ids: string[]; done: boolean; chore: Ch
 
 export default function Chores() {
   const { session, request } = useSession();
-  const { data, refresh, say } = useHousehold();
+  const { data, refresh } = useHousehold();
   const [range, setRange] = useState(0);
   // The day picked on the month calendar.
   const [picked, setPicked] = useState(localDate());
@@ -35,7 +35,11 @@ export default function Chores() {
   const [loadError, setLoadError] = useState('');
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<Chore | null>(null);
-  const [adding, setAdding] = useState(false);
+  // Add chore (the list), Assign (the list, to pick a chore) or assigning one chore.
+  const [popup, setPopup] = useState<{ step: 'add' | 'list' } | { step: 'assign'; title: string } | null>(null);
+  // A chore whose delete button was tapped once; the second tap deletes it.
+  const [deleting, setDeleting] = useState('');
+  const remove = useFormAction(async () => { setDeleting(''); await refresh(); });
   const toggle = useFormAction(refresh);
   const today = localDate();
   const dates = range === 2 ? monthDates(picked) : weekDates(today, range);
@@ -64,29 +68,22 @@ export default function Chores() {
   const noteOf = (chore: Chore | null, title: string) => chore?.handover ? 'hands over when done' : every(title);
   const tick = (chore: Chore) => { void toggle.submit(`/chores/${chore.id}`, { completed: !chore.completed, expectedVersion: chore.version }, 'PATCH'); };
 
-  // Assign: share every chore fairly between everyone, rotating each time.
-  async function assign() {
-    const list = data?.choreList ?? [];
-    if (!list.length) { say('Add some chores first'); return false; }
-    if (members.length < 2) { say('Invite roommates first'); return false; }
-    try { await assignAll(request, list, members.map(m => m.id)); }
-    catch (e) { say(e instanceof Error ? e.message : 'Could not assign the chores. Try again.'); return false; }
-    await refresh();
-    say('Chores shared fairly between everyone');
-    return true;
-  }
+  const del = (chore: Chore) => {
+    if (deleting !== chore.id) { setDeleting(chore.id); return; }
+    void remove.submit('/chores/remove', { title: chore.title });
+  };
   const row = ({ key, ...r }: Row) => <ChoreRow key={key} {...r} note={noteOf(r.chore, r.title)} members={members} name={name}
-    canTick={!!r.chore && canComplete(r.chore, me)} busy={toggle.busy} onTick={tick} onOpen={setEditing} />;
+    canTick={!!r.chore && canComplete(r.chore, me)} busy={toggle.busy || remove.busy} onTick={tick} onOpen={setEditing}
+    confirming={!!r.chore && deleting === r.chore.id} onDelete={del} />;
 
   return <Page compact>
     <Title size={22}>Chores</Title>
     <View style={{ flexDirection: 'row', gap: 10 }}>
-      <TopCard title="Add chore" icon="plus" onPress={() => setAdding(true)} />
-      <TopCard title="Assign" icon="shuffle" onPress={() => { void assign(); }} />
+      <TopCard title="Add chore" icon="plus" onPress={() => setPopup({ step: 'add' })} />
     </View>
     <Seg label="Show" options={['Everyone', 'Mine']} value={onlyMine ? 1 : 0} onChange={i => setOnlyMine(i === 1)} />
     <Seg label="Time" options={RANGES} value={range} onChange={setRange} />
-    {toggle.error || loadError ? <ErrorText>{toggle.error || loadError}</ErrorText> : null}
+    {toggle.error || remove.error || loadError ? <ErrorText>{toggle.error || remove.error || loadError}</ErrorText> : null}
 
     {range === 2 && loaded ? <>
       <MonthChart selected={picked} today={today} entries={shown} members={members} me={me} onSelect={setPicked} />
@@ -113,7 +110,10 @@ export default function Chores() {
     </View>}
 
     {editing ? <Popup title="Edit chore" onClose={() => setEditing(null)}><ChoreEditor chore={editing} members={members} onDone={() => setEditing(null)} /></Popup> : null}
-    {adding ? <Popup title="Add chore" onClose={() => setAdding(false)}><ChoreListBody onAssign={async () => { const ok = await assign(); if (ok) setAdding(false); return ok; }} /></Popup> : null}
+    {popup ? <Popup title={popup.step === 'add' ? 'Add chore' : popup.step === 'list' ? 'Assign chores' : `Assign: ${popup.step === 'assign' ? popup.title : ''}`} onClose={() => setPopup(null)}>
+      {popup.step === 'assign' ? <AssignChoreBody key={popup.title} title={popup.title} onDone={() => setPopup({ step: 'add' })} />
+        : <ChoreListBody adding={popup.step === 'add'} onAssign={title => setPopup({ step: 'assign', title })} />}
+    </Popup> : null}
   </Page>;
 }
 
@@ -143,7 +143,7 @@ function Badge({ text, background, color }: { text: string; background: string; 
 }
 
 // One chore: "[avatar] Take out trash / Kim   [✓]". Tap the name to edit it.
-function ChoreRow({ title, note, ids, done, members, name, chore, canTick, busy, onTick, onOpen }: Omit<Row, "key"> & { note: string; members: Member[]; name: (id: string) => string; canTick: boolean; busy: boolean; onTick: (chore: Chore) => void; onOpen: (chore: Chore) => void }) {
+function ChoreRow({ title, note, ids, done, members, name, chore, canTick, busy, onTick, onOpen, confirming, onDelete }: Omit<Row, "key"> & { note: string; members: Member[]; name: (id: string) => string; canTick: boolean; busy: boolean; onTick: (chore: Chore) => void; onOpen: (chore: Chore) => void; confirming: boolean; onDelete: (chore: Chore) => void }) {
   const who = ids.length ? ids.map(name).join(', ') : 'Anyone';
   const doneBy = done && chore?.completedBy && !ids.includes(chore.completedBy) ? ` · done by ${name(chore.completedBy)}` : '';
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 4, paddingLeft: 12, paddingRight: 6 }}>
@@ -158,14 +158,18 @@ function ChoreRow({ title, note, ids, done, members, name, chore, canTick, busy,
         {done ? <Glyph name="check" size={14} color={C.white} width={3} /> : null}
       </View>
     </Pressable> : <View style={{ width: 44 }} />}
+    {chore ? <Pressable accessibilityRole="button" accessibilityLabel={confirming ? `Confirm delete ${title}` : `Delete ${title}`} disabled={busy} onPress={() => onDelete(chore)}
+      style={{ minWidth: 36, height: 44, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.5 : 1 }}>
+      {confirming ? <T size={12} weight={700} color={C.red}>Delete?</T> : <Glyph name="trash" size={17} color={C.muted} />}
+    </Pressable> : null}
   </View>;
 }
 
 // The two main buttons: blue bars with a small white icon and white text.
-function TopCard({ title, icon, onPress }: { title: string; icon: 'plus' | 'shuffle'; onPress: () => void }) {
+function TopCard({ title, icon, onPress }: { title: string; icon: 'plus'; onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
     style={({ pressed }) => ({ flex: 1, height: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 14, backgroundColor: C.blue, opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
-    <Glyph name={icon} size={16} color={C.white} width={icon === 'plus' ? 2.6 : 2.4} />
+    <Glyph name={icon} size={16} color={C.white} width={2.6} />
     <T size={15} weight={700} color={C.white}>{title}</T>
   </Pressable>;
 }

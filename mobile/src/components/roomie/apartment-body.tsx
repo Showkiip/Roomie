@@ -42,6 +42,9 @@ export function ApartmentBody({ onClose }: { onClose: () => void }) {
   const [added, setAdded] = useState('');
   const addMember = useFormAction(async () => { await refresh(); setAdded(`${newName.trim()} was added. They can join with the code and the same name.`); setNewName(''); });
   const [showMore, setShowMore] = useState(false);
+  // A roommate whose Remove was tapped once; the second tap removes them.
+  const [removing, setRemoving] = useState('');
+  const remove = useFormAction(async () => { setRemoving(''); await refresh(); });
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -59,7 +62,14 @@ export function ApartmentBody({ onClose }: { onClose: () => void }) {
     <List>{members.map(m => <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, paddingHorizontal: 16 }}>
       <MemberAvatar members={members} id={m.id} /><T weight={600} style={{ flex: 1 }}>{m.id === session.member.id ? 'You' : memberLabel(members, m.id)}</T>
       {m.pending ? <T size={12} weight={700} color={C.amberDeep} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: C.amberSoft }}>Not joined yet</T> : null}
+      {m.id === session.member.id ? null : <Pressable accessibilityRole="button" accessibilityLabel={removing === m.id ? `Confirm remove ${m.displayName}` : `Remove ${m.displayName}`} disabled={remove.busy}
+        onPress={() => { remove.setError(''); if (removing !== m.id) setRemoving(m.id); else void remove.submit(`/members/${m.id}`, undefined, 'DELETE'); }}
+        style={{ height: 34, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: removing === m.id ? C.red : '#F4C7C0', backgroundColor: removing === m.id ? C.red : C.white, justifyContent: 'center', opacity: remove.busy ? 0.5 : 1 }}>
+        <T size={13} weight={700} color={removing === m.id ? C.white : C.red}>{remove.busy && removing === m.id ? 'Removing…' : removing === m.id ? 'Tap to remove' : 'Remove'}</T>
+      </Pressable>}
     </View>)}</List>
+    {removing ? <T size={13} color={C.muted}>{memberLabel(members, removing)} will be signed out. Their open chores come off the chart; past bills stay in the history.</T> : null}
+    {remove.error ? <ErrorText>{remove.error}</ErrorText> : null}
     <Label>Add roommate</Label>
     <T size={14} color={C.muted}>Add someone by name so you can give them chores and bills now.</T>
     <View style={{ flexDirection: 'row', gap: 10 }}>

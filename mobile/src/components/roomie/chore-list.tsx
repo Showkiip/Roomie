@@ -5,16 +5,15 @@ import { useHousehold } from '../../context/household';
 import { localDate, requestId } from '../../lib/household';
 import { choreTemplates } from '../../lib/chores';
 import { dateForDay, DAYS, weekdayOf, type ChoreListItem } from '../../lib/roomie';
-import { quietestDay, REPEATS, type Repeat, suggestedRepeat, weekDates } from '../../lib/chore-view';
-import { ErrorText, Input, List, T } from './kit';
+import { REPEATS, type Repeat } from '../../lib/chore-view';
+import { ErrorText, Input, Label, List, MemberAvatar, T } from './kit';
+import { calendarWeeks, shiftCalendarMonth } from '../../lib/calendar';
 import { Glyph } from './icons';
 import { C } from './theme';
 
-const MAX = 12; // the server saves up to 12 chores at once
 const todayIndex = () => DAYS.indexOf(weekdayOf(localDate()));
 export const dayOf = (item: ChoreListItem) => item.weekday ?? todayIndex();
 export const repeatOf = (item: ChoreListItem): Repeat => item.repeat ?? 'weekly';
-const byDay = (a: ChoreListItem, b: ChoreListItem) => (repeatOf(a) === 'daily' ? -1 : dayOf(a)) - (repeatOf(b) === 'daily' ? -1 : dayOf(b)) || a.title.localeCompare(b.title);
 
 export type Request = <T>(path: string, options?: { method?: string; body?: unknown }) => Promise<T>;
 const startOn = (ids: string[], first: string) => { const i = Math.max(0, ids.indexOf(first)); return [...ids.slice(i), ...ids.slice(0, i)]; };
@@ -34,107 +33,150 @@ export async function planChore(request: Request, item: { title: string; weekday
   return order[0];
 }
 
-// Assign: shares every chore fairly between everyone, and turns rotate each time.
-// A chore whose day has passed this week starts next week, one roommate further on.
-export async function assignAll(request: Request, list: ChoreListItem[], ids: string[]) {
-  const items = [...list].sort(byDay).slice(0, MAX);
-  const result = await preview(request, items.map(i => i.title), ids);
-  const sunday = weekDates(localDate())[6];
-  const tasks = items.map((item, i) => {
-    const order = result.assignments[i].memberOrder, first = dueOn({ weekday: dayOf(item), repeat: repeatOf(item) });
-    return task(item.title, first > sunday ? [...order.slice(1), order[0]] : order, first, repeatOf(item));
-  });
-  await request('/chores/plan', { method: 'POST', body: { requestId: requestId(), replace: true, tasks } });
-}
+const longDate = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const shortDate = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-const repeatKeys = ['weekly', 'fortnightly', 'monthly', 'daily'] as const;
-const dayText = (item: ChoreListItem) => repeatOf(item) === 'daily' ? 'Daily' : DAYS[dayOf(item)];
-
-// Add chore: type a name or tap a suggestion. It goes on the chosen day (a quiet one to start
-// with) and to the fairest roommate. Tap a chore's day or repeat to change it.
-export function ChoreListBody({ onAssign }: { onAssign: () => Promise<boolean> }) {
+// Step 1, Add chore: write the chores on the list. Nothing is assigned yet.
+export function ChoreListBody({ adding, onAssign }: { adding: boolean; onAssign: (title: string) => void }) {
   const { session, request } = useSession();
-  const { data, refresh, say } = useHousehold();
-  const me = session!.member.id;
-  const members = data?.members ?? [];
-  const ids = members.map(m => m.id);
-  const items = [...data?.choreList ?? []].sort(byDay);
+  const { data, refresh } = useHousehold();
+  const items = data?.choreList ?? [];
   const [title, setTitle] = useState('');
-  const [pickDay, setPickDay] = useState(() => quietestDay(items, todayIndex()));
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState('');
   const [error, setError] = useState('');
   const taken = new Set(items.map(i => i.title.toLowerCase()));
   const suggestions = choreTemplates.map(t => t.title).filter(t => !taken.has(t.toLowerCase()));
-  const name = (id?: string) => !id ? 'Not assigned' : id === me ? 'You' : members.find(m => m.id === id)?.displayName ?? 'Roommate';
-  // Whoever holds the next open turn of this chore.
-  const holderOf = (text: string) => (data?.chores ?? []).filter(c => !c.deletedAt && !c.completed && c.title.toLowerCase() === text.toLowerCase())
-    .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))[0]?.assignedMemberIds[0];
-
-  async function run(work: () => Promise<void>) {
+  async function run(work: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true); setError('');
-    try { await work(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong. Try again.'); }
+    try { await work(); } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong. Try again.'); }
     finally { await refresh(); setBusy(false); }
   }
   const save = (value: string) => {
     const clean = value.trim();
     if (!clean) return;
-    void run(async () => {
-      const repeat = suggestedRepeat(clean);
-      const { item } = await request<{ item: ChoreListItem }>('/chore-list', { method: 'POST', body: { title: clean, weekday: pickDay, repeat } });
-      setTitle('');
-      const who = await planChore(request, { ...item, repeat }, ids);
-      say(`Added: ${clean} · ${repeat === 'daily' ? 'Daily' : DAYS[pickDay]} · ${name(who)}`);
-    });
+    void run(async () => { await request('/chore-list', { method: 'POST', body: { title: clean, weekday: null, repeat: 'weekly' } }); setTitle(''); });
   };
-  const change = (item: ChoreListItem, body: { weekday?: number; repeat?: Repeat }) => void run(async () => {
-    await request(`/chore-list/${item.id}`, { method: 'PATCH', body });
-    await planChore(request, { title: item.title, weekday: body.weekday ?? dayOf(item), repeat: body.repeat ?? repeatOf(item) }, ids, holderOf(item.title));
-  });
-  const remove = (item: ChoreListItem) => void run(async () => { await request(`/chore-list/${item.id}`, { method: 'DELETE' }); });
-  const assign = () => { setBusy(true); void onAssign().finally(() => setBusy(false)); };
+  const remove = (item: ChoreListItem) => {
+    if (confirming !== item.id) { setConfirming(item.id); return; }
+    setConfirming('');
+    void run(() => request(`/chore-list/${item.id}`, { method: 'DELETE' }));
+  };
+  const open = items.filter(i => !i.assigned).length;
+  const me = session!.member.id;
+  const name = (id: string) => id === me ? 'You' : data?.members.find(m => m.id === id)?.displayName ?? 'Roommate';
+  // Who has the next open turn of a chore, and when.
+  const turnOf = (text: string) => (data?.chores ?? []).filter(c => !c.deletedAt && !c.completed && c.title.toLowerCase() === text.toLowerCase())
+    .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))[0];
+  return <>
+    {adding ? <>
+      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+        <View style={{ flex: 1 }}><Input label="Chore name" placeholder="Add a chore" value={title} onChangeText={value => { setTitle(value); setError(''); }} maxLength={120} editable={!busy} onSubmitEditing={() => save(title)} submitBehavior="submit"
+          style={{ minHeight: 42, height: 42, fontSize: 14, paddingHorizontal: 14, borderRadius: 12 }} /></View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Add" disabled={busy} onPress={() => save(title)}
+          style={({ pressed }) => ({ height: 42, paddingHorizontal: 14, borderRadius: 12, backgroundColor: C.blue, justifyContent: 'center', opacity: busy ? 0.5 : pressed ? 0.85 : 1 })}>
+          <T size={14} weight={700} color={C.white}>+ Add</T>
+        </Pressable>
+      </View>
+      {suggestions.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{suggestions.map(t => <Pressable key={t} accessibilityRole="button" accessibilityLabel={`Add ${t}`} disabled={busy} onPress={() => save(t)}
+        style={{ height: 34, paddingHorizontal: 12, borderRadius: 17, borderWidth: 1, borderColor: C.blueEdge, backgroundColor: C.blueInput, justifyContent: 'center', opacity: busy ? 0.5 : 1 }}><T size={13} weight={600} color={C.blueDeep}>+ {t}</T></Pressable>)}</View> : null}
+    </> : null}
+    {error ? <ErrorText>{error}</ErrorText> : null}
+    {items.length ? <>
+      <Label>Chore list · {open ? `${open} to assign` : 'all assigned'}</Label>
+      <List>{items.map(item => <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, paddingVertical: 4, paddingLeft: 14, paddingRight: 4 }}>
+        <View style={{ flex: 1 }}>
+          <T size={14} weight={600}>{item.title}</T>
+          <T size={12} weight={600} color={item.assigned ? C.tealDeep : C.amberDeep}>{(() => {
+            const turn = item.assigned ? turnOf(item.title) : undefined;
+            return !item.assigned ? 'Not assigned yet' : turn ? `${turn.assignedMemberIds.map(name).join(', ')}${turn.dueDate ? ` · ${shortDate(turn.dueDate)}` : ''}` : 'Assigned';
+          })()}</T>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Assign ${item.title}`} disabled={busy} onPress={() => onAssign(item.title)}
+          style={({ pressed }) => ({ height: 34, paddingHorizontal: 14, borderRadius: 10, backgroundColor: item.assigned ? C.blueSoft : C.blue, justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}>
+          <T size={13} weight={700} color={item.assigned ? C.blueDeep : C.white}>Assign</T>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={confirming === item.id ? `Confirm delete ${item.title}` : `Delete ${item.title}`} disabled={busy} onPress={() => remove(item)}
+          style={{ minWidth: 40, height: 40, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' }}>
+          {confirming === item.id ? <T size={12} weight={700} color={C.red}>Delete?</T> : <Glyph name="trash" size={18} color={C.muted} />}
+        </Pressable>
+      </View>)}</List>
+    </> : <T size={14} color={C.muted} style={{ textAlign: 'center', paddingVertical: 12 }}>{adding ? 'Add the chores your apartment needs.' : 'No chores on the list yet. Tap Add chore first.'}</T>}
+  </>;
+}
+
+// Step 2, Assign: pick the date on the calendar and who does this chore.
+export function AssignChoreBody({ title: clean, onDone }: { title: string; onDone: () => void }) {
+  const { session, request } = useSession();
+  const { data, refresh, say } = useHousehold();
+  const me = session!.member.id;
+  const today = localDate();
+  const members = data?.members ?? [];
+  const [who, setWho] = useState<string[]>([]);
+  const [day, setDay] = useState(today);
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const name = (id: string) => id === me ? 'You' : members.find(m => m.id === id)?.displayName ?? 'Roommate';
+  const ready = !!clean && who.length > 0 && day >= today && !busy;
+  const flip = (id: string) => { setError(''); setWho(who.includes(id) ? who.filter(x => x !== id) : [...who, id]); };
+
+  const add = () => {
+    if (!ready) return;
+    setBusy(true); setError('');
+    void (async () => {
+      try {
+        await request('/chores/manual', { method: 'POST', body: { title: clean, memberIds: who, dueDate: day, repeats: false } });
+        await refresh();
+        say(`Assigned: ${clean} · ${shortDate(day)} · ${who.map(name).join(', ')}`);
+        onDone();
+      } catch (e) { setError(e instanceof Error ? e.message : 'Could not add the chore. Try again.'); setBusy(false); }
+    })();
+  };
 
   return <>
-    <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-      <View style={{ flex: 1 }}><Input label="Chore name" placeholder="Add a chore" value={title} onChangeText={value => { setTitle(value); setError(''); }} maxLength={120} editable={!busy} onSubmitEditing={() => save(title)} submitBehavior="submit"
-        style={{ minHeight: 42, height: 42, fontSize: 14, paddingHorizontal: 14, borderRadius: 12 }} /></View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Add" disabled={busy} onPress={() => save(title)}
-        style={({ pressed }) => ({ height: 42, paddingHorizontal: 14, borderRadius: 12, backgroundColor: C.blue, justifyContent: 'center', opacity: busy ? 0.5 : pressed ? 0.85 : 1 })}>
-        <T size={14} weight={700} color={C.white}>+ Add</T>
-      </Pressable>
-    </View>
-    <View accessibilityRole="radiogroup" accessibilityLabel="Day" style={{ flexDirection: 'row', gap: 4 }}>{DAYS.map((d, i) => {
-      const on = pickDay === i;
-      return <Pressable key={d} accessibilityRole="radio" accessibilityLabel={d} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => setPickDay(i)}
-        style={{ flex: 1, height: 36, borderRadius: 10, borderWidth: 1, borderColor: on ? C.blue : C.line, backgroundColor: on ? C.blue : C.white, alignItems: 'center', justifyContent: 'center' }}>
-        <T size={13} weight={600} color={on ? C.white : C.muted}>{d}</T>
+    <Label>Who</Label>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{members.map(m => {
+      const on = who.includes(m.id);
+      return <Pressable key={m.id} accessibilityRole="checkbox" accessibilityLabel={name(m.id)} accessibilityState={{ checked: on }} aria-checked={on} disabled={busy} onPress={() => flip(m.id)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 42, paddingLeft: 5, paddingRight: 12, borderRadius: 21, borderWidth: 2, borderColor: on ? C.blue : C.line, backgroundColor: on ? C.blueSoft : C.white }}>
+        <MemberAvatar members={members} id={m.id} size={28} />
+        <T size={14} weight={700} color={on ? C.blueDeep : C.ink}>{name(m.id)}</T>
       </Pressable>;
     })}</View>
-    {suggestions.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{suggestions.map(t => <Pressable key={t} accessibilityRole="button" accessibilityLabel={`Add ${t}`} disabled={busy} onPress={() => save(t)}
-      style={{ height: 34, paddingHorizontal: 12, borderRadius: 17, borderWidth: 1, borderColor: C.blueEdge, backgroundColor: C.blueInput, justifyContent: 'center', opacity: busy ? 0.5 : 1 }}><T size={13} weight={600} color={C.blueDeep}>+ {t}</T></Pressable>)}</View> : null}
-    {error ? <ErrorText>{error}</ErrorText> : null}
-    {items.length ? <List>{items.map(item => <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingVertical: 4, paddingLeft: 10, paddingRight: 4 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Day: ${dayText(item)}, tap to change`} disabled={busy || repeatOf(item) === 'daily'} onPress={() => change(item, { weekday: (dayOf(item) + 1) % 7 })}
-        style={{ width: 44, height: 30, borderRadius: 8, backgroundColor: C.blueSoft, alignItems: 'center', justifyContent: 'center' }}>
-        <T size={12} weight={700} color={C.blueDeep}>{dayText(item)}</T>
-      </Pressable>
-      <View style={{ flex: 1 }}>
-        <T size={14} weight={600}>{item.title}</T>
-        <T size={12} color={C.muted}>{name(holderOf(item.title))}</T>
+
+    <Label>Date</Label>
+    <View style={{ gap: 6, padding: 10, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.white }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Arrow label="Previous month" flip disabled={month <= today.slice(0, 7)} onPress={() => setMonth(shiftCalendarMonth(`${month}-01`, -1).slice(0, 7))} />
+        <T size={15} weight={700} style={{ flex: 1, textAlign: 'center' }}>{new Date(`${month}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</T>
+        <Arrow label="Next month" onPress={() => setMonth(shiftCalendarMonth(`${month}-01`, 1).slice(0, 7))} />
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${REPEATS[repeatOf(item)].label}, tap to change`} disabled={busy} onPress={() => change(item, { repeat: repeatKeys[(repeatKeys.indexOf(repeatOf(item)) + 1) % repeatKeys.length] })}
-        style={{ height: 30, paddingHorizontal: 8, borderRadius: 8, backgroundColor: C.blueSoft, justifyContent: 'center' }}>
-        <T size={12} weight={600} color={C.blueDeep}>{REPEATS[repeatOf(item)].label}</T>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${item.title}`} disabled={busy} onPress={() => remove(item)} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
-        <Glyph name="trash" size={18} color={C.muted} />
-      </Pressable>
-    </View>)}</List> : null}
-    {items.length ? <Pressable accessibilityRole="button" accessibilityLabel="Assign chores" disabled={busy} onPress={assign}
-      style={({ pressed }) => ({ height: 44, borderRadius: 12, backgroundColor: C.blue, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: busy ? 0.5 : pressed ? 0.85 : 1 })}>
-      <Glyph name="shuffle" size={20} color={C.white} width={2.4} />
-      <T size={15} weight={700} color={C.white}>Assign chores</T>
-    </Pressable> : null}
+      <View style={{ flexDirection: 'row' }}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <T key={i} size={12} weight={700} color={C.muted} style={{ flex: 1, textAlign: 'center' }}>{d}</T>)}</View>
+      <View>{calendarWeeks(month).map((week, row) => <View key={row} style={{ flexDirection: 'row' }}>{week.map((date, index) => {
+        if (!date || !date.startsWith(month)) return <View key={index} style={{ flex: 1, height: 40 }} />;
+        const past = date < today, on = date === day;
+        return <Pressable key={date} accessibilityRole="button" accessibilityLabel={`${longDate(date)}${past ? ', already gone' : ''}`} accessibilityState={{ selected: on, disabled: past }} aria-selected={on}
+          disabled={past || busy} onPress={() => { setDay(date); setError(''); }} style={{ flex: 1, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.blue : 'transparent', borderWidth: date === today && !on ? 1.5 : 0, borderColor: C.blueEdge }}>
+            <T size={14} weight={on ? 700 : 500} color={on ? C.white : past ? '#B4BBC6' : C.ink}>{Number(date.slice(-2))}</T>
+          </View>
+        </Pressable>;
+      })}</View>)}</View>
+    </View>
+
+    {error ? <ErrorText>{error}</ErrorText> : null}
+    <Pressable accessibilityRole="button" accessibilityLabel="Assign chore" accessibilityState={{ disabled: !ready }} disabled={!ready} onPress={add}
+      style={({ pressed }) => ({ height: 48, borderRadius: 14, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center', opacity: !ready ? 0.45 : pressed ? 0.85 : 1 })}>
+      <T size={16} weight={700} color={C.white}>{busy ? 'Assigning…' : !who.length ? 'Choose who' : `Assign · ${shortDate(day)}`}</T>
+    </Pressable>
   </>;
+}
+
+function Arrow({ label, onPress, flip = false, disabled = false }: { label: string; onPress: () => void; flip?: boolean; disabled?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+    style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.4 : 1, transform: flip ? [{ rotate: '180deg' }] : undefined }}>
+    <Glyph name="chevron" size={18} color={C.ink} width={2.5} />
+  </Pressable>;
 }
