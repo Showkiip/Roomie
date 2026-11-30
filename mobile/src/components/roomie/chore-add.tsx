@@ -100,7 +100,6 @@ export function ManualChoreBody({ members, onDone }: { members: Member[]; onDone
         : `${name(order[0])} get${order[0] === me ? '' : 's'} it again ${turn.every}, each time it is ticked done.`;
 
   return <>
-    <T size={14} color={C.muted}>Write a chore and choose who does it yourself. Roomie does not share this one out.</T>
     <Input label="Chore name" placeholder="e.g. Clean the kitchen" value={title} onChangeText={value => { setTitle(value); save.setError(''); setHint(''); }}
       maxLength={120} editable={!save.busy} onSubmitEditing={add} submitBehavior="submit" />
 
@@ -138,7 +137,7 @@ export function ManualChoreBody({ members, onDone }: { members: Member[]; onDone
           </View>
         </Pressable>;
       })}</View>)}</View>}
-      <T size={12} color={C.muted}>{clean ? `Crossed-out days already have “${clean}”. Each roommate's turn gets its own day.` : 'Name the chore to see which days it is already on.'}</T>
+      <T size={12} color={C.muted}>{clean ? `Crossed out: already has “${clean}”.` : 'Name the chore first.'}</T>
     </View>
     {movedFrom ? <T size={13} weight={600} color={C.amberDeep}>“{clean}” is already on {shortDate(movedFrom)}, so {shortDate(day)} is used instead.</T> : null}
     {hint ? <T size={13} weight={600} color={C.amberDeep}>{hint}</T> : null}
