@@ -3,35 +3,42 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 import { useSession } from '../../context/session';
 import { useHousehold } from '../../context/household';
 import { useFormAction } from '../../hooks/use-resource';
+import type { Member } from '../../lib/api';
 import type { CalendarChore, Chore, ChoreCalendarFeed } from '../../lib/household';
 import { localDate } from '../../lib/household';
 import { canComplete } from '../../lib/chores';
 import { chartDays, leftOver, monthsOf, REPEATS, type Repeat, weekDates } from '../../lib/chore-view';
 import { ChoreEditor } from '../../components/roomie/chore-editor';
-import { ManualChoreBody } from '../../components/roomie/chore-add';
-import { AssignBody, ChoreListBody } from '../../components/roomie/chore-list';
+import { assignAll, ChoreListBody } from '../../components/roomie/chore-list';
 import { MonthChart } from '../../components/roomie/month-chart';
-import { Button, ErrorText, Label, MemberAvatar, Page, Popup, T, Title } from '../../components/roomie/kit';
+import { ErrorText, MemberAvatar, Page, Popup, T, Title } from '../../components/roomie/kit';
 import { Glyph } from '../../components/roomie/icons';
 import { C } from '../../components/roomie/theme';
 
 const dayName = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+// Every date of the month that `day` is in.
+const monthDates = (day: string) => {
+  const [y, m] = day.split('-').map(Number), days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return Array.from({ length: days }, (_, i) => `${day.slice(0, 8)}${String(i + 1).padStart(2, '0')}`);
+};
+const RANGES = ['This week', 'Next week', 'Month'] as const;
+type Row = { key: string; title: string; ids: string[]; done: boolean; chore: Chore | null };
 
 export default function Chores() {
   const { session, request } = useSession();
-  const { data, refresh } = useHousehold();
-  // 0 = this week, 1 = next week, 2 = month calendar
-  const [week, setWeek] = useState(0);
-  const [onlyMine, setOnlyMine] = useState(false);
+  const { data, refresh, say } = useHousehold();
+  const [range, setRange] = useState(0);
+  // The day picked on the month calendar.
   const [picked, setPicked] = useState(localDate());
+  const [onlyMine, setOnlyMine] = useState(false);
   const [entries, setEntries] = useState<Record<string, CalendarChore[]>>({});
   const [loadError, setLoadError] = useState('');
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<Chore | null>(null);
-  const [popup, setPopup] = useState<'list' | 'assign' | 'manual' | 'clear' | null>(null);
-  const clear = useFormAction(async () => { await refresh(); setPopup(null); });
+  const [adding, setAdding] = useState(false);
   const toggle = useFormAction(refresh);
   const today = localDate();
-  const dates = week === 2 ? [picked] : weekDates(today, week);
+  const dates = range === 2 ? monthDates(picked) : weekDates(today, range);
   const months = monthsOf(dates).join(',');
 
   // The calendar includes future turns that are not created yet, so the chart can show next week.
@@ -39,7 +46,7 @@ export default function Chores() {
     let alive = true;
     Promise.all(months.split(',').map(month => request<ChoreCalendarFeed>(`/chores/calendar?month=${month}`)))
       .then(feeds => { if (alive) { setEntries(Object.fromEntries(feeds.map(f => [f.month, f.entries]))); setLoadError(''); } })
-      .catch(e => { if (alive) setLoadError(e instanceof Error ? e.message : 'Could not load the chore chart.'); });
+      .catch(e => { if (alive) setLoadError(e instanceof Error ? e.message : 'Could not load the chores.'); });
     return () => { alive = false; };
   }, [months, request, data]);
 
@@ -50,111 +57,126 @@ export default function Chores() {
   const loaded = months.split(',').every(m => entries[m]);
   const mine = (ids: string[]) => !onlyMine || ids.includes(me);
   const shown = Object.values(entries).flat().filter(e => mine(e.assignedMemberIds));
-  const days = chartDays(dates, shown, members);
-  const monthEntries = shown.filter(e => e.dueDate.startsWith(picked.slice(0, 7)));
-  const all = week === 2 ? monthEntries : days.flatMap(d => d.entries);
-  const late = week === 0 ? leftOver(data?.chores ?? [], dates[0]).filter(c => mine(c.assignedMemberIds)) : [];
-  const waiting = data?.choreList.filter(i => !i.assigned).length ?? 0;
+  const groups = chartDays(dates, shown, members).filter(d => d.entries.length);
+  const late = range === 0 ? leftOver(data?.chores ?? [], dates[0]).filter(c => mine(c.assignedMemberIds)) : [];
+  const firstOpen = (groups.find(g => g.date >= today) ?? groups[0])?.date;
   const every = (title: string) => { const r = data?.choreList.find(i => i.title.toLowerCase() === title.toLowerCase())?.repeat as Repeat | undefined; return r && r !== 'weekly' ? REPEATS[r].every : ''; };
   const noteOf = (chore: Chore | null, title: string) => chore?.handover ? 'hands over when done' : every(title);
   const tick = (chore: Chore) => { void toggle.submit(`/chores/${chore.id}`, { completed: !chore.completed, expectedVersion: chore.version }, 'PATCH'); };
 
-  return <Page>
-    <Title>Chores</Title>
+  // Assign: share every chore fairly between everyone, rotating each time.
+  async function assign() {
+    const list = data?.choreList ?? [];
+    if (!list.length) { say('Add some chores first'); return false; }
+    if (members.length < 2) { say('Invite roommates first'); return false; }
+    try { await assignAll(request, list, members.map(m => m.id)); }
+    catch (e) { say(e instanceof Error ? e.message : 'Could not assign the chores. Try again.'); return false; }
+    await refresh();
+    say('Chores shared fairly between everyone');
+    return true;
+  }
+  const row = ({ key, ...r }: Row) => <ChoreRow key={key} {...r} note={noteOf(r.chore, r.title)} members={members} name={name}
+    canTick={!!r.chore && canComplete(r.chore, me)} busy={toggle.busy} onTick={tick} onOpen={setEditing} />;
+
+  return <Page compact>
+    <Title size={22}>Chores</Title>
     <View style={{ flexDirection: 'row', gap: 10 }}>
-      <Step title="Add chore" icon="chores" onPress={() => setPopup('list')} />
-      <Step title="Reshuffle" icon="check" onPress={() => setPopup('assign')} />
+      <TopCard title="Add chore" icon="plus" onPress={() => setAdding(true)} />
+      <TopCard title="Assign" icon="shuffle" onPress={() => { void assign(); }} />
     </View>
-    {waiting ? <Pressable accessibilityRole="button" accessibilityLabel={`${waiting} chores not assigned. Open the chore list`} onPress={() => setPopup('list')} style={{ padding: 14, borderRadius: 16, borderWidth: 1, borderColor: C.amberEdge, backgroundColor: C.amberSoft }}>
-      <T size={14} weight={700}>{waiting} chore{waiting > 1 ? 's' : ''} not assigned · Tap to fix</T>
-    </Pressable> : null}
-
-    <View style={{ flexDirection: 'row', gap: 8 }}>{[['Everyone', false], ['Only mine', true]].map(([label, value]) => {
-      const on = onlyMine === value;
-      return <Pressable key={String(label)} accessibilityRole="button" accessibilityLabel={`Show ${label}`} accessibilityState={{ selected: on }} aria-selected={on} onPress={() => setOnlyMine(value as boolean)}
-        style={{ flex: 1, minHeight: 40, borderRadius: 20, borderWidth: 1.5, borderColor: on ? C.blue : C.line, backgroundColor: on ? C.blue : C.white, alignItems: 'center', justifyContent: 'center' }}>
-        <T size={14} weight={700} color={on ? C.white : C.ink}>{label}</T>
-      </Pressable>;
-    })}</View>
-    <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 4, borderRadius: 14, backgroundColor: C.hairline }}>{['This week', 'Next week', 'Month'].map((label, i) => {
-      const on = week === i;
-      return <Pressable key={label} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} aria-selected={on} onPress={() => setWeek(i)}
-        style={{ flex: 1, minHeight: 42, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? C.white : 'transparent' }}>
-        <T size={14} weight={700} color={on ? C.blueDeep : C.muted}>{label}</T>
-      </Pressable>;
-    })}</View>
+    <Seg label="Show" options={['Everyone', 'Mine']} value={onlyMine ? 1 : 0} onChange={i => setOnlyMine(i === 1)} />
+    <Seg label="Time" options={RANGES} value={range} onChange={setRange} />
     {toggle.error || loadError ? <ErrorText>{toggle.error || loadError}</ErrorText> : null}
-    {loaded && all.length ? <T size={14} weight={600} color={C.muted}>{onlyMine ? 'Your chores: ' : ''}{all.filter(e => e.completed).length} of {all.length} done{week === 2 ? ' this month' : ''}</T> : null}
 
-    {week === 2 && loaded ? <>
-      <MonthChart selected={picked} today={today} entries={monthEntries} members={members} me={me} onSelect={setPicked} />
-      <View style={{ borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, overflow: 'hidden' }}>
-        <T size={13} weight={800} color={picked === today ? C.blue : C.muted} style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4, textTransform: 'uppercase', letterSpacing: 0.6 }}>{dayName(picked)}{picked === today ? ' · today' : ''}</T>
-        {days[0].entries.length ? days[0].entries.map(entry => <Line key={entry.key} title={entry.title} note={noteOf(entry.chore, entry.title)} ids={entry.assignedMemberIds} done={entry.completed} members={members} name={name} me={me}
-          chore={entry.chore} canTick={!!entry.chore && canComplete(entry.chore, me)} busy={toggle.busy} onTick={tick} onOpen={setEditing} />)
-          : <T size={14} color={C.muted} style={{ paddingHorizontal: 14, paddingBottom: 14 }}>{onlyMine ? 'Nothing for you this day.' : 'No chores this day.'}</T>}
-      </View>
-    </> : null}
-    {week === 2 ? null : !loaded && !loadError ? <ActivityIndicator color={C.blue} style={{ marginVertical: 30 }} /> : loaded && !all.length ? <View style={{ alignItems: 'center', gap: 8, padding: 28, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: C.white }}>
-      <T size={18} weight={700}>{onlyMine ? 'Nothing for you this week' : 'No chores yet'}</T>
-      {onlyMine ? <T size={14} color={C.muted} style={{ textAlign: 'center' }}>Switch to Everyone to see all chores.</T> : <Button title="Add chores" kind="ghost" onPress={() => setPopup('list')} />}
-    </View> : loaded ? <View style={{ borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, overflow: 'hidden' }}>
-      {days.filter(day => day.entries.length).map((day, index) => {
-        const isToday = day.date === today;
-        return <View key={day.date} style={{ borderTopWidth: index ? 1 : 0, borderTopColor: C.hairline, backgroundColor: isToday ? '#F5F9FF' : C.white }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 }}>
-            <T size={13} weight={800} color={isToday ? C.blue : C.muted} style={{ textTransform: 'uppercase', letterSpacing: 0.6 }}>{dayName(day.date)}</T>
-            {isToday ? <T size={11} weight={800} color={C.white} style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: C.blue, overflow: 'hidden' }}>TODAY</T> : null}
-          </View>
-          {day.entries.map(entry => <Line key={entry.key} title={entry.title} note={noteOf(entry.chore, entry.title)} ids={entry.assignedMemberIds} done={entry.completed} members={members} name={name} me={me}
-            chore={entry.chore} canTick={!!entry.chore && canComplete(entry.chore, me)} busy={toggle.busy} onTick={tick} onOpen={setEditing} />)}
-        </View>;
+    {range === 2 && loaded ? <>
+      <MonthChart selected={picked} today={today} entries={shown} members={members} me={me} onSelect={setPicked} />
+      {(() => {
+        const day = chartDays([picked], shown, members)[0].entries;
+        return <DayGroup label={dayName(picked)} today={picked === today} isOpen onToggle={() => undefined} left={day.filter(e => !e.completed).length} empty={!day.length}>
+          {day.length ? day.map(e => row({ key: e.key, title: e.title, ids: e.assignedMemberIds, done: e.completed, chore: e.chore }))
+            : <T size={14} color={C.muted} style={{ padding: 14 }}>{onlyMine ? 'Nothing for you this day.' : 'No chores this day.'}</T>}
+        </DayGroup>;
+      })()}
+    </> : !loaded && !loadError ? <ActivityIndicator color={C.blue} style={{ marginVertical: 30 }} /> : loaded && !groups.length && !late.length ? <Card>
+      <T size={15} color={C.muted} style={{ padding: 28, textAlign: 'center' }}>No chores</T>
+    </Card> : <View style={{ gap: 10 }}>
+      {late.length ? <DayGroup label="Not done yet" isOpen={open.late ?? true} onToggle={() => setOpen({ ...open, late: !(open.late ?? true) })} left={late.length} late>
+        {late.map(c => row({ key: c.id, title: c.title, ids: c.assignedMemberIds, done: false, chore: c }))}
+      </DayGroup> : null}
+      {groups.map(g => {
+        const isOpen = open[g.date] ?? g.date === firstOpen;
+        return <DayGroup key={g.date} label={dayName(g.date)} today={g.date === today} past={g.date < today} isOpen={isOpen} onToggle={() => setOpen({ ...open, [g.date]: !isOpen })}
+          left={g.entries.filter(e => !e.completed).length}>
+          {g.entries.map(e => row({ key: e.key, title: e.title, ids: e.assignedMemberIds, done: e.completed, chore: e.chore }))}
+        </DayGroup>;
       })}
-    </View> : null}
-    {week === 2 && !loaded && !loadError ? <ActivityIndicator color={C.blue} style={{ marginVertical: 30 }} /> : null}
-    {late.length ? <View style={{ gap: 8 }}>
-      <Label>Not done last week · {late.length}</Label>
-      <View style={{ borderRadius: 18, borderWidth: 1, borderColor: '#F4C7C0', backgroundColor: C.white, overflow: 'hidden' }}>
-        {late.map(chore => <Line key={chore.id} title={`${chore.title} · ${dayName(chore.dueDate!)}`} ids={chore.assignedMemberIds} done={false} members={members} name={name} me={me}
-          chore={chore} canTick={canComplete(chore, me)} busy={toggle.busy} onTick={tick} onOpen={setEditing} />)}
-      </View>
-    </View> : null}
+    </View>}
 
     {editing ? <Popup title="Edit chore" onClose={() => setEditing(null)}><ChoreEditor chore={editing} members={members} onDone={() => setEditing(null)} /></Popup> : null}
-    {popup ? <Popup title={popup === 'list' ? 'Add chore' : popup === 'clear' ? 'Remove all assigned chores?' : popup === 'manual' ? 'Pick day and person' : 'Reshuffle chores'} onClose={() => setPopup(null)}>
-      {popup === 'list' ? <ChoreListBody onCustom={() => setPopup('manual')} onClear={() => { clear.setError(''); setPopup('clear'); }} /> : popup === 'assign' ? <AssignBody members={members} onDone={() => setPopup(null)} /> : popup === 'manual' ? <ManualChoreBody members={members} onDone={() => setPopup(null)} /> : <>
-        <T color={C.muted}>The chore chart is cleared for everyone. Your chore list stays, so you can assign again. Finished chores stay in history.</T>
-        {clear.error ? <ErrorText>{clear.error}</ErrorText> : null}
-        <Button title="Yes, remove all" kind="danger" loading={clear.busy} style={{ borderColor: C.red }} onPress={() => { void clear.submit('/chores/clear'); }} />
-        <Button title="Cancel" kind="ghost" disabled={clear.busy} onPress={() => setPopup(null)} />
-      </>}
-    </Popup> : null}
+    {adding ? <Popup title="Add chore" onClose={() => setAdding(false)}><ChoreListBody onAssign={async () => { const ok = await assign(); if (ok) setAdding(false); return ok; }} /></Popup> : null}
   </Page>;
 }
 
-// One line of the chart: "[avatar] Kim — Take out trash  [✓]".
-function Line({ title, note = '', ids, done, members, name, me, chore, canTick, busy, onTick, onOpen }: { title: string; note?: string; ids: string[]; done: boolean; members: { id: string; displayName: string; apartmentId: string; createdAt: string }[]; name: (id: string) => string; me: string; chore: Chore | null; canTick: boolean; busy: boolean; onTick: (chore: Chore) => void; onOpen: (chore: Chore) => void }) {
-  const mine = ids.includes(me);
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingLeft: 14, paddingRight: 8 }}>
-    <Pressable accessibilityRole="button" accessibilityLabel={`${title}, ${ids.map(name).join(', ') || 'anyone'}`} disabled={!chore} onPress={() => chore && onOpen(chore)} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
-      {ids[0] ? <MemberAvatar members={members} id={ids[0]} size={30} /> : null}
-      <View style={{ flex: 1 }}>
-        <T size={15} weight={mine ? 800 : 700} color={mine ? C.blueDeep : C.ink}>{ids.length ? ids.map(name).join(', ') : 'Anyone'}</T>
-        <T size={14} color={done ? C.muted : C.ink} style={done ? { textDecorationLine: 'line-through' } : undefined}>{title}{note ? <T size={12} color={C.tealDeep}>{`  · ${note}`}</T> : null}</T>
-      </View>
+function Card({ children, style }: { children: React.ReactNode; style?: object }) {
+  return <View style={[{ borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, overflow: 'hidden' }, style]}>{children}</View>;
+}
+
+// One day of the chart, folded open or shut: "Monday 1 Dec [Today] [2 to do]  ⌄".
+function DayGroup({ label, today = false, past = false, late = false, empty = false, isOpen, onToggle, left, children }: { label: string; today?: boolean; past?: boolean; late?: boolean; empty?: boolean; isOpen: boolean; onToggle: () => void; left: number; children: React.ReactNode }) {
+  const done = left === 0;
+  return <Card style={[past && { opacity: 0.7 }, late && { borderColor: '#F4C7C0' }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label}, ${done ? 'all done' : `${left} to do`}`} accessibilityState={{ expanded: isOpen }} aria-expanded={isOpen} onPress={onToggle}
+      style={{ minHeight: 42, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <T size={14} weight={700} color={late ? C.red : C.ink} style={{ flexShrink: 1 }}>{label}</T>
+      {today ? <Badge text="Today" background={C.blue} color={C.white} /> : null}
+      {empty ? null : done ? <Badge text="Done" background={C.blue} color={C.white} /> : <Badge text={`${left} to do`} background={C.blueSoft} color={C.blueDeep} />}
+      <View style={{ flex: 1 }} />
+      <View style={{ transform: [{ rotate: isOpen ? '0deg' : '-90deg' }] }}><Glyph name="down" size={18} color={C.muted} width={2.5} /></View>
+    </Pressable>
+    {isOpen ? <View style={{ borderTopWidth: 1, borderTopColor: C.hairline }}>{Array.isArray(children)
+      ? children.map((child, i) => <View key={i} style={i ? { borderTopWidth: 1, borderTopColor: C.hairline } : undefined}>{child}</View>) : children}</View> : null}
+  </Card>;
+}
+
+function Badge({ text, background, color }: { text: string; background: string; color: string }) {
+  return <T size={11} weight={700} color={color} style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: background, overflow: 'hidden' }}>{text}</T>;
+}
+
+// One chore: "[avatar] Take out trash / Kim   [✓]". Tap the name to edit it.
+function ChoreRow({ title, note, ids, done, members, name, chore, canTick, busy, onTick, onOpen }: Omit<Row, "key"> & { note: string; members: Member[]; name: (id: string) => string; canTick: boolean; busy: boolean; onTick: (chore: Chore) => void; onOpen: (chore: Chore) => void }) {
+  const who = ids.length ? ids.map(name).join(', ') : 'Anyone';
+  const doneBy = done && chore?.completedBy && !ids.includes(chore.completedBy) ? ` · done by ${name(chore.completedBy)}` : '';
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 4, paddingLeft: 12, paddingRight: 6 }}>
+    {ids[0] ? <MemberAvatar members={members} id={ids[0]} size={30} /> : <View style={{ width: 30 }} />}
+    <Pressable accessibilityRole="button" accessibilityLabel={`${title}, ${who}. Edit`} disabled={!chore} onPress={() => chore && onOpen(chore)} style={{ flex: 1, gap: 1, paddingVertical: 4 }}>
+      <T size={14} weight={600} color={done ? C.muted : C.ink} style={done ? { textDecorationLine: 'line-through' } : undefined}>{title}</T>
+      <T size={12} weight={600} color={C.muted}>{who}{doneBy}{note ? ` · ${note}` : ''}</T>
     </Pressable>
     {chore ? <Pressable accessibilityRole="checkbox" accessibilityLabel={`Done: ${title}`} accessibilityState={{ checked: done, disabled: !canTick || busy }} aria-checked={done} disabled={!canTick || busy} onPress={() => onTick(chore)}
       style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: canTick ? 1 : 0.35 }}>
-      <View style={{ width: 28, height: 28, borderRadius: 9, borderWidth: 2, borderColor: done ? C.teal : C.blueEdge, backgroundColor: done ? C.teal : C.white, alignItems: 'center', justifyContent: 'center' }}>
-        {done ? <Glyph name="check" size={16} color={C.white} width={3} /> : null}
+      <View style={{ width: 24, height: 24, borderRadius: 8, borderWidth: 2, borderColor: done ? C.blue : '#8DB4F7', backgroundColor: done ? C.blue : C.white, alignItems: 'center', justifyContent: 'center' }}>
+        {done ? <Glyph name="check" size={14} color={C.white} width={3} /> : null}
       </View>
     </Pressable> : <View style={{ width: 44 }} />}
   </View>;
 }
 
-function Step({ title, icon, onPress }: { title: string; icon: 'chores' | 'check'; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress} style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, opacity: pressed ? 0.8 : 1 })}>
-    <Glyph name={icon} size={20} color={C.blue} />
-    <T size={15} weight={700}>{title}</T>
+// The two main buttons: blue bars with a small white icon and white text.
+function TopCard({ title, icon, onPress }: { title: string; icon: 'plus' | 'shuffle'; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
+    style={({ pressed }) => ({ flex: 1, height: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 14, backgroundColor: C.blue, opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+    <Glyph name={icon} size={16} color={C.white} width={icon === 'plus' ? 2.6 : 2.4} />
+    <T size={15} weight={700} color={C.white}>{title}</T>
   </Pressable>;
+}
+
+// A row of options in a grey track; the chosen one is white with blue text.
+function Seg<V extends number>({ label, options, value, onChange }: { label: string; options: readonly string[]; value: V | number; onChange: (value: V) => void }) {
+  return <View accessibilityRole="tablist" accessibilityLabel={label} style={{ flexDirection: 'row', padding: 4, borderRadius: 12, backgroundColor: C.hairline }}>{options.map((text, i) => {
+    const on = value === i;
+    return <Pressable key={text} accessibilityRole="tab" accessibilityLabel={text} accessibilityState={{ selected: on }} aria-selected={on} onPress={() => onChange(i as V)}
+      style={[{ flex: 1, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' }, on && { backgroundColor: C.white, shadowColor: C.ink, shadowOpacity: 0.12, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 }]}>
+      <T size={14} weight={600} color={on ? C.blueDeep : C.muted}>{text}</T>
+    </Pressable>;
+  })}</View>;
 }

@@ -50,6 +50,6 @@ export default function Home() {
 function Tile({ kicker, text, color, background, onPress }: { kicker: string; text: string; color: string; background: string; onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={`${kicker}: ${text}`} onPress={onPress} style={({ pressed }) => ({ padding: 18, borderRadius: 20, gap: 10, backgroundColor: background, opacity: pressed ? 0.8 : 1 })}>
     <T size={13} weight={700} color={color} style={{ textTransform: 'uppercase', letterSpacing: 0.8 }}>{kicker}</T>
-    <T size={20} weight={700}>{text}</T>
+    <T size={17} weight={700}>{text}</T>
   </Pressable>;
 }

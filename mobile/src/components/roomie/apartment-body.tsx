@@ -2,6 +2,8 @@ import * as Clipboard from 'expo-clipboard';
 import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
+import { apartmentInviteLink } from '../../lib/invitations';
 import { useSession } from '../../context/session';
 import { useHousehold } from '../../context/household';
 import { memberLabel } from '../../lib/member-label';
@@ -18,6 +20,13 @@ const more: { label: string; href: Href }[] = [
   { label: 'Notifications', href: '/notifications' },
   { label: 'Reminders, QR invite & recovery key', href: '/(tabs)/apartment' },
 ];
+
+// The invite QR code: roommates scan it with Roomie to join.
+export function InviteQr({ code, size = 170 }: { code: string; size?: number }) {
+  return <View accessible accessibilityRole="image" accessibilityLabel="QR code to join the apartment" style={{ padding: 8, borderRadius: 16, backgroundColor: C.white }}>
+    <QRCode value={apartmentInviteLink(code)} size={size} quietZone={8} color={C.ink} backgroundColor="#FFFFFF" ecl="M" />
+  </View>;
+}
 
 export function CopyCode({ code }: { code: string }) {
   const [state, setState] = useState('Copy code');
@@ -41,8 +50,9 @@ export function ApartmentBody({ onClose }: { onClose: () => void }) {
   const code = session.apartment.inviteCode;
   return <>
     <View style={{ alignItems: 'center', gap: 10, padding: 16, borderRadius: 22, borderWidth: 1, borderColor: C.line }}>
-      <T size={code.length > 6 ? 24 : 34} weight={800} selectable accessibilityLabel={`Invite code ${code}`} style={{ letterSpacing: 5 }}>{code}</T>
-      <T size={14} color={C.muted} style={{ textAlign: 'center' }}>Share this code. New roommates appear here as soon as they join.</T>
+      <InviteQr code={code} />
+      <T size={24} weight={700} selectable accessibilityLabel={`Invite code ${code}`} style={{ letterSpacing: 4 }}>{code}</T>
+      <T size={14} color={C.muted} style={{ textAlign: 'center' }}>Scan to join, or type the code.</T>
       <CopyCode code={code} />
     </View>
     <Label>Roommates · {members.length}</Label>

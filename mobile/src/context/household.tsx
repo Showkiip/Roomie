@@ -12,6 +12,7 @@ type HouseholdValue = {
   refresh: () => Promise<void>;
   toast: { id: number; text: string } | null;
   burst: { id: number; count: number } | null;
+  say: (text: string) => void;
 };
 // Unique across sign-ins, so an announcement is never mistaken for an earlier one.
 let announcements = 0;
@@ -57,7 +58,7 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
       if (fund && fund.contributedMinor > (before?.contributedMinor ?? fund.contributedMinor)) {
         const reached = fund.contributedMinor >= fund.targetMinor && before!.contributedMinor < fund.targetMinor;
         setBurst({ id: nextId(), count: reached ? 120 : 40 });
-        if (reached) setToast({ id: nextId(), text: 'Party food goal reached! Time to party.' });
+        if (reached) setToast({ id: nextId(), text: 'Party chip-in goal reached! Time to party.' });
       }
     } catch (e) {
       if (current === sequence.current) setError(e instanceof Error ? e.message : 'Could not refresh. Try again.');
@@ -65,6 +66,7 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
   }, [me, request, updateApartment]);
 
   const refresh = useCallback(() => load(true), [load]);
+  const say = useCallback((text: string) => setToast({ id: nextId(), text }), []);
 
   useEffect(() => {
     const poll = () => {
@@ -79,7 +81,7 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
     return () => { sequence.current += 1; clearTimeout(first); clearInterval(interval); state.remove(); unsubscribe(); };
   }, [load]);
 
-  const value = useMemo(() => ({ data, error, refresh, toast, burst }), [data, error, refresh, toast, burst]);
+  const value = useMemo(() => ({ data, error, refresh, toast, burst, say }), [data, error, refresh, toast, burst, say]);
   return <HouseholdContext.Provider value={value}>{children}</HouseholdContext.Provider>;
 }
 

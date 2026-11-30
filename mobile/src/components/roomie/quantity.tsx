@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import { isCounted, type Unit, UNITS } from '../../lib/roomie';
+import { type Unit, UNITS } from '../../lib/roomie';
 import { Chips, Input, Label } from './kit';
 
 export type QuantityDraft = { amount: string; unit: Unit; size: string };
@@ -13,7 +13,6 @@ export function QuantityFields({ value, onChange, disabled = false }: { value: Q
   return <View style={{ gap: 10 }}>
     <Label>How much</Label>
     <Input label="Amount" placeholder="Amount" value={value.amount} onChangeText={amount => onChange({ ...value, amount })} keyboardType="decimal-pad" editable={!disabled} />
-    <Chips options={UNITS.map(unit => ({ value: unit, label: unit }))} value={value.unit} onChange={unit => onChange({ ...value, unit: unit as Unit })} disabled={disabled} tone="amber" />
-    {isCounted(value.unit) ? <Input label="Size of each" placeholder="Size of each, e.g. 1 L or 500 g (optional)" value={value.size} onChangeText={size => onChange({ ...value, size })} maxLength={20} editable={!disabled} /> : null}
+    <Chips options={UNITS.map(unit => ({ value: unit, label: unit }))} value={value.unit} onChange={unit => onChange({ ...value, unit: unit as Unit })} disabled={disabled} tone="amber" columns={5} />
   </View>;
 }

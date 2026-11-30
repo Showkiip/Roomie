@@ -9,7 +9,7 @@ import type { Member } from '../../lib/api';
 import { parseAmount } from '../../lib/household';
 import { currencyInfo, discountedItems, money, receiptTotal } from '../../lib/roomie';
 import type { ScannedReceipt } from '../receipt-scanner';
-import { Button, ErrorText, Input, List, T } from './kit';
+import { Button, ErrorText, Input, List, MemberAvatar, T } from './kit';
 import { Glyph } from './icons';
 import { native, useReducedMotion } from './effects';
 import { C } from './theme';
@@ -28,27 +28,46 @@ function draftFrom(result: ScannedReceipt): Draft {
 }
 
 export function SplitChoice({ onScan, onType }: { onScan: () => void; onType: () => void }) {
-  return <>{([['Scan receipt', 'scan', C.teal, C.tealSoft, onScan], ['Type amount', 'pencil', C.ink, C.hairline, onType]] as const).map(([label, icon, color, background, onPress]) =>
+  return <>{([['Scan receipt', 'scan', C.teal, C.tealSoft, onScan], ['Split equally', 'pencil', C.ink, C.hairline, onType]] as const).map(([label, icon, color, background, onPress]) =>
     <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: C.line }}>
       <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: background, alignItems: 'center', justifyContent: 'center' }}><Glyph name={icon} color={color} /></View>
       <T weight={700}>{label}</T>
     </Pressable>)}</>;
 }
 
+// Split equally: type the amount and tap who shares it. Everyone is picked to start.
 export function TypeBill({ members, currency, onDone }: { members: Member[]; currency: string; onDone: () => void }) {
   const { session } = useSession();
   const { refresh } = useHousehold();
-  const [title, setTitle] = useState('');
+  const me = session!.member.id;
   const [amount, setAmount] = useState('');
+  const [picked, setPicked] = useState(() => new Set(members.map(m => m.id)));
   const action = useFormAction(async () => { await refresh(); onDone(); }, true);
   const total = parseAmount(amount);
+  const ids = members.map(m => m.id).filter(id => picked.has(id));
+  const flip = (id: string) => setPicked(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const every = picked.size === members.length;
   return <>
-    <Input label="What for" placeholder="What for?" value={title} onChangeText={setTitle} maxLength={120} editable={!action.locked} autoFocus />
-    <Input label="Amount" placeholder={`Amount (${currencyInfo(currency).sign})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" editable={!action.locked} />
-    <T color={C.muted}>{total ? `${money(Math.round(total / members.length), currency)} each` : `Split equally between ${members.length}`}</T>
+    <Input label="Amount" placeholder={`Amount (${currencyInfo(currency).sign})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" editable={!action.locked} autoFocus />
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <T size={12} weight={700} color={C.muted} style={{ textTransform: 'uppercase', letterSpacing: 0.8 }}>Split between · {ids.length}</T>
+      <Pressable accessibilityRole="button" accessibilityLabel={every ? 'Pick nobody' : 'Pick everyone'} disabled={action.locked} onPress={() => setPicked(every ? new Set() : new Set(members.map(m => m.id)))} style={{ minHeight: 32, justifyContent: 'center' }}>
+        <T size={13} weight={700} color={C.teal}>{every ? 'Clear' : 'Everyone'}</T>
+      </Pressable>
+    </View>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{members.map(m => {
+      const on = picked.has(m.id);
+      return <Pressable key={m.id} accessibilityRole="checkbox" accessibilityLabel={m.id === me ? 'You' : m.displayName} accessibilityState={{ checked: on }} aria-checked={on} disabled={action.locked} onPress={() => flip(m.id)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingLeft: 6, paddingRight: 14, borderRadius: 22, borderWidth: 2, borderColor: on ? C.teal : C.line, backgroundColor: on ? C.tealSoft : C.white }}>
+        <MemberAvatar members={members} id={m.id} size={28} />
+        <T size={14} weight={700} color={on ? C.tealDeep : C.muted}>{m.id === me ? 'You' : m.displayName}</T>
+        {on ? <Glyph name="check" size={14} color={C.teal} width={3} /> : null}
+      </Pressable>;
+    })}</View>
+    <T color={C.muted}>{!ids.length ? 'Pick who shares this bill.' : total ? `${money(Math.round(total / ids.length), currency)} each` : `Split equally between ${ids.length}`}</T>
     {action.error ? <ErrorText>{action.error}</ErrorText> : null}
-    <Button title={action.uncertain ? 'Retry split' : 'Split'} kind="teal" loading={action.busy} disabled={!action.uncertain && (!total || !title.trim())}
-      onPress={() => { void action.submit('/expenses', { description: title.trim(), totalMinor: total, paidBy: session!.member.id, mode: 'equal', memberIds: members.map(m => m.id) }); }} />
+    <Button title={action.uncertain ? 'Retry split' : 'Split'} kind="teal" loading={action.busy} disabled={!action.uncertain && (!total || !ids.length)}
+      onPress={() => { void action.submit('/expenses', { description: 'Bill', totalMinor: total, paidBy: me, mode: 'equal', memberIds: ids }); }} />
   </>;
 }
 

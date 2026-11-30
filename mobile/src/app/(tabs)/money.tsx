@@ -12,6 +12,7 @@ import { ReceiptBody } from '../../components/roomie/receipt';
 import { CameraStep, ReviewStep, SplitChoice, TypeBill, type Draft } from '../../components/roomie/split';
 import { Button, ErrorText, Label, List, MemberAvatar, Page, Popup, T, Title } from '../../components/roomie/kit';
 import { Glyph } from '../../components/roomie/icons';
+import Svg, { Circle, ClipPath, Defs, Path, Rect } from 'react-native-svg';
 import { C } from '../../components/roomie/theme';
 
 type View_ = { kind: 'currency' | 'split' | 'type' | 'scan' | 'alone' | 'apartment' | 'party' } | { kind: 'review'; draft: Draft } | { kind: 'receipt'; id: string } | null;
@@ -36,21 +37,21 @@ export default function MoneyScreen() {
   const blocked = !!pending.entries.length;
   const settle = (t: Transfer) => { void pay.submit('/settlements', { fromMember: t.fromMember, toMember: t.toMember, amountMinor: t.amountMinor }); };
   const receipt = popup?.kind === 'receipt' ? data?.receipts.find(r => r.id === popup.id) : undefined;
-  const title = !popup ? '' : popup.kind === 'currency' ? 'Currency' : popup.kind === 'party' ? 'Party food' : popup.kind === 'apartment' ? 'Apartment' : popup.kind === 'scan' ? 'Scan receipt' : popup.kind === 'review' ? 'Receipt'
+  const title = !popup ? '' : popup.kind === 'currency' ? 'Currency' : popup.kind === 'party' ? 'Party chip-in' : popup.kind === 'apartment' ? 'Apartment' : popup.kind === 'scan' ? 'Scan receipt' : popup.kind === 'review' ? 'Receipt' : popup.kind === 'type' ? 'Split equally'
     : popup.kind === 'receipt' ? !receipt ? 'Receipt' : receipt.paidBy === me ? 'Your receipt' : `Receipt from ${name(receipt.paidBy)}` : 'Split bill';
 
-  return <Page>
+  return <Page compact>
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Title>Money</Title>
-      <Pressable accessibilityRole="button" accessibilityLabel="Change currency" onPress={() => { currencyAction.setError(''); setPopup({ kind: 'currency' }); }} style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, justifyContent: 'center' }}>
-        <T size={14} weight={700}>{currencyInfo(currency).sign} {currency}</T>
+      <Title size={22}>Money</Title>
+      <Pressable accessibilityRole="button" accessibilityLabel="Change currency" onPress={() => { currencyAction.setError(''); setPopup({ kind: 'currency' }); }} style={{ minHeight: 34, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, justifyContent: 'center' }}>
+        <T size={13} weight={700}>{currencyInfo(currency).sign} {currency}</T>
       </Pressable>
     </View>
     {data ? <>
       {pending.entries.map(entry => <Button key={entry.id} title={`Confirm saved entry ${entry.label}`} kind="ghost" loading={pending.busy === entry.id} disabled={!!pending.busy} onPress={() => { void pending.retry(entry); }} />)}
       {pending.error || pay.error ? <ErrorText>{pending.error || pay.error}</ErrorText> : null}
-      <View style={{ backgroundColor: C.tealSoft, borderRadius: 22, padding: 20, gap: 12 }}>
-        <T size={36} weight={800} color={C.tealDeep} style={{ letterSpacing: -0.7 }}>{balanceLabel(data.money, me, currency)}</T>
+      <View style={{ backgroundColor: C.tealSoft, borderRadius: 18, padding: 14, gap: 8 }}>
+        <T size={24} weight={700} color={C.tealDeep}>{balanceLabel(data.money, me, currency)}</T>
         {transfers.map(t => {
           const iOwe = t.fromMember === me, other = iOwe ? t.toMember : t.fromMember;
           return <View key={`${t.fromMember}-${t.toMember}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, paddingLeft: 12, borderRadius: 14, backgroundColor: C.white }}>
@@ -72,10 +73,10 @@ export default function MoneyScreen() {
         </View>
       </Pressable>)}
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Action title="Split bill" icon="receipt" color={C.teal} background={C.tealSoft} disabled={blocked} onPress={() => setPopup({ kind: members.length < 2 ? 'alone' : 'split' })} />
-        <Action title="Party food" icon="coin" color="#B45309" background={C.amberSoft} disabled={blocked} onPress={() => setPopup({ kind: 'party' })}>
+        <Action title="Split bill" background={C.tealSoft} disabled={blocked} onPress={() => setPopup({ kind: members.length < 2 ? 'alone' : 'split' })} icon={<ScanIcon />} badge />
+        <Action title="Party chip-in" background={C.amberSoft} party disabled={blocked} onPress={() => setPopup({ kind: 'party' })} icon={<JarIcon share={party ? Math.min(1, party.contributedMinor / party.targetMinor) : 0} />}>
           {party ? <View style={{ alignSelf: 'stretch', gap: 6 }}>
-            <T size={13} weight={600} color={C.muted}>{fmt(party.contributedMinor)} of {fmt(party.targetMinor)}</T>
+            <T size={12} weight={700} color={C.amberDeep} style={{ textAlign: 'center' }}>{fmt(party.contributedMinor)} of {fmt(party.targetMinor)}</T>
             <View style={{ height: 6, borderRadius: 3, backgroundColor: '#FDEBCF', overflow: 'hidden' }}><View style={{ height: 6, backgroundColor: C.amber, width: `${Math.min(100, party.contributedMinor / party.targetMinor * 100)}%` }} /></View>
           </View> : null}
         </Action>
@@ -111,10 +112,42 @@ export default function MoneyScreen() {
   </Page>;
 }
 
-function Action({ title, icon, color, background, onPress, disabled, children }: { title: string; icon: 'receipt' | 'coin'; color: string; background: string; onPress: () => void; disabled: boolean; children?: React.ReactNode }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={{ flex: 1, alignItems: 'flex-start', gap: 10, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, opacity: disabled ? 0.5 : 1 }}>
-    <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: background, alignItems: 'center', justifyContent: 'center' }}><Glyph name={icon} color={color} /></View>
-    <T size={15} weight={700}>{title}</T>
+// A big centered tile, like the prototype: icon on top, name below.
+function Action({ title, icon, background, badge = false, party = false, onPress, disabled, children }: { title: string; icon: React.ReactNode; background: string; badge?: boolean; party?: boolean; onPress: () => void; disabled: boolean; children?: React.ReactNode }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+    style={{ flex: 1, alignItems: 'center', gap: 6, paddingTop: 12, paddingHorizontal: 8, paddingBottom: 10, borderRadius: 16, borderWidth: 1, borderColor: party ? '#F6D7A7' : C.line, backgroundColor: party ? C.amberJar : C.white, opacity: disabled ? 0.5 : 1 }}>
+    <View style={{ width: 50, height: 50, borderRadius: 16, backgroundColor: background, alignItems: 'center', justifyContent: 'center' }}>
+      {icon}
+      {badge ? <View style={{ position: 'absolute', top: -6, right: -10, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, backgroundColor: C.teal }}>
+        <Svg width={10} height={10} viewBox="0 0 24 24"><Path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z" fill={C.white} /></Svg>
+        <T size={10} weight={700} color={C.white}>AI</T>
+      </View> : null}
+    </View>
+    <T size={14} weight={700}>{title}</T>
     {children}
   </Pressable>;
+}
+
+function ScanIcon() {
+  return <Svg width={28} height={28} viewBox="0 0 24 24" fill="none" stroke={C.teal} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+    <Path d="M3 7V4a1 1 0 0 1 1-1h3M17 3h3a1 1 0 0 1 1 1v3M21 17v3a1 1 0 0 1-1 1h-3M7 21H4a1 1 0 0 1-1-1v-3" />
+    <Path d="M8 6.5h8v11l-2-1.2-2 1.2-2-1.2-2 1.2z" /><Path d="M10 10h4M10 13h3" />
+  </Svg>;
+}
+
+// The party jar fills up as roommates chip in.
+function JarIcon({ share }: { share: number }) {
+  const body = 'M9 19h16c2.8 0 5 2.2 5 5v14c0 3.3-2.7 6-6 6H10c-3.3 0-6-2.7-6-6V24c0-2.8 2.2-5 5-5z', h = 25 * share;
+  return <Svg width={32} height={42} viewBox="0 0 34 46">
+    <Defs><ClipPath id="jarBody"><Path d={body} /></ClipPath></Defs>
+    <Rect x={0} y={19} width={34} height={27} fill="#FFFFFF" clipPath="url(#jarBody)" />
+    <Rect x={0} y={44 - h} width={34} height={h} fill={C.amber} clipPath="url(#jarBody)" />
+    <Path d={body} fill="none" stroke="#B45309" strokeWidth={2} />
+    <Rect x={10} y={15} width={14} height={4} fill={C.amberSoft} stroke="#B45309" strokeWidth={2} />
+    <Rect x={7} y={9} width={20} height={6} rx={2} fill={C.amberEdge} stroke="#B45309" strokeWidth={2} />
+    <Path d="M13 12h8" stroke="#B45309" strokeWidth={2.4} strokeLinecap="round" />
+    <Circle cx={17} cy={5} r={4.6} fill="#FCD34D" stroke="#B45309" strokeWidth={1.8} />
+    <Path d="M17 3v4" stroke="#B45309" strokeWidth={1.6} strokeLinecap="round" />
+    <Path d="M9 25c0-1.5 1-2.5 2.5-2.5" fill="none" stroke="#FFFFFF" strokeWidth={1.6} strokeLinecap="round" opacity={0.9} />
+  </Svg>;
 }

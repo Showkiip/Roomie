@@ -6,7 +6,7 @@ import { ApiError, apiRequest, SessionResponse } from '../../lib/api';
 import { normalizeInviteCode } from '../../lib/invitations';
 import { InviteScanner } from '../invite-scanner';
 import { Button, ErrorText, Input, Page, T, Title } from './kit';
-import { C, fonts } from './theme';
+import { C, font } from './theme';
 
 type Step = { name: 'join' } | { name: 'name'; mode: 'join' | 'create' };
 
@@ -91,7 +91,7 @@ export function Onboarding({ start = 'join', inviteCode = '', invalidInvitation 
     <View style={{ gap: 12, padding: 20, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: C.white }}>
       <T weight={700}>Apartment code</T>
       <Input label="Apartment code" value={code} onChangeText={value => { setCode(value.toUpperCase()); setError(''); }} maxLength={16} autoCapitalize="characters" autoCorrect={false} autoComplete="off" editable={!busy} onSubmitEditing={() => { void checkCode(); }}
-        style={{ minHeight: 62, borderWidth: 2, borderColor: C.blueEdge, backgroundColor: C.blueInput, fontFamily: fonts[800], fontSize: code.length > 8 ? 19 : 26, letterSpacing: 4, textAlign: 'center' }} />
+        style={{ minHeight: 62, borderWidth: 2, borderColor: C.blueEdge, backgroundColor: C.blueInput, ...font(800), fontSize: code.length > 8 ? 19 : 26, letterSpacing: 4, textAlign: 'center' }} />
       {error ? <ErrorText>{error}</ErrorText> : null}
       <Button title="Join" loading={busy} disabled={!typed} onPress={() => { void checkCode(); }} />
       <Button title="Scan QR code" kind="link" disabled={busy} onPress={() => { setError(''); setScanning(true); }} />

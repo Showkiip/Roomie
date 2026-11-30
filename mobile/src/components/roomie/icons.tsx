@@ -15,6 +15,8 @@ const paths = {
   close: 'M6 6l12 12M18 6 6 18',
   check: 'm5 12 5 5 9-10',
   chevron: 'm9 6 6 6-6 6',
+  down: 'm6 9 6 6 6-6',
+  shuffle: 'M20 11a8 8 0 0 0-14.6-4.5L3 9M3 4v5h5M4 13a8 8 0 0 0 14.6 4.5L21 15M21 20v-5h-5',
 } as const;
 
 export function Glyph({ name, size = 22, color, width = 2 }: { name: keyof typeof paths; size?: number; color: string; width?: number }) {

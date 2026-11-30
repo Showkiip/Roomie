@@ -58,7 +58,7 @@ export function PartyBody({ fund, members, currency, onDone }: { fund: Fund | un
     <Input label="Your amount" placeholder={`Your amount (${sign})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" editable={!add.locked} />
     {add.error || end.error ? <ErrorText>{add.error || end.error}</ErrorText> : null}
     <Button title={add.uncertain ? 'Retry' : value ? `Add ${money(value, currency)}` : 'Add'} kind="amber" loading={add.busy} disabled={!add.uncertain && !value} onPress={() => { void add.submit(`/contributions/${fund.id}/entries`, { amountMinor: value }); }} />
-    <Button title={ending ? 'Confirm end party food' : 'End party food'} kind="danger" loading={end.busy} disabled={add.locked} onPress={() => {
+    <Button title={ending ? 'Confirm end party chip-in' : 'End party chip-in'} kind="danger" loading={end.busy} disabled={add.locked} onPress={() => {
       if (!ending) return setEnding(true);
       void end.submit(`/contributions/${fund.id}/close`);
     }} />

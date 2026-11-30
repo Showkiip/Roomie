@@ -4,37 +4,38 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useHousehold } from '../../context/household';
 import { subscribeNotificationOpen } from '../../lib/notification-events';
 import type { Member } from '../../lib/api';
-import { C, fonts, memberColors } from './theme';
+import { C, font, memberColors } from './theme';
 import { T } from './text';
 import { Glyph } from './icons';
 import { Overlay } from './effects';
 
 export { T } from './text';
 
-export function Page({ children, center = false, tabs = true }: { children: React.ReactNode; center?: boolean; tabs?: boolean }) {
+// compact: the tighter spacing the prototype uses on Chores, Shopping and Money.
+export function Page({ children, center = false, tabs = true, compact = false }: { children: React.ReactNode; center?: boolean; tabs?: boolean; compact?: boolean }) {
   return <SafeAreaView style={s.page} edges={tabs ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}>
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      {tabs ? <Refreshable>{children}</Refreshable> : <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={[s.content, center && { flexGrow: 1, justifyContent: 'center', gap: 20 }]}>{children}</ScrollView>}
+      {tabs ? <Refreshable compact={compact}>{children}</Refreshable> : <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={[s.content, center && { flexGrow: 1, justifyContent: 'center', gap: 20 }]}>{children}</ScrollView>}
     </KeyboardAvoidingView>
   </SafeAreaView>;
 }
 
 // Pull to refresh, loading and connection errors for the screens backed by the household data.
-function Refreshable({ children }: { children: React.ReactNode }) {
+function Refreshable({ children, compact }: { children: React.ReactNode; compact: boolean }) {
   const { data, error, refresh } = useHousehold();
   const [pulling, setPulling] = useState(false);
-  return <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={s.content}
+  return <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={[s.content, compact && { gap: 12, paddingTop: 12 }]}
     refreshControl={<RefreshControl refreshing={pulling} tintColor={C.blue} onRefresh={() => { setPulling(true); void refresh().finally(() => setPulling(false)); }} />}>
     {error ? <View style={{ gap: 8 }}><ErrorText>{error}</ErrorText><Button title="Retry" kind="ghost" onPress={() => { void refresh(); }} /></View> : null}
     {data ? children : error ? null : <ActivityIndicator color={C.blue} style={{ marginTop: 60 }} />}
   </ScrollView>;
 }
 
-export function Title({ children }: { children: React.ReactNode }) {
-  return <T size={28} weight={800} accessibilityRole="header" style={{ letterSpacing: -0.5, flexShrink: 1 }}>{children}</T>;
+export function Title({ children, size = 24 }: { children: React.ReactNode; size?: number }) {
+  return <T size={size} weight={700} accessibilityRole="header" style={{ flexShrink: 1 }}>{children}</T>;
 }
 export function Label({ children }: { children: React.ReactNode }) {
-  return <T size={13} weight={700} color={C.muted} style={{ textTransform: 'uppercase', letterSpacing: 0.8 }}>{children}</T>;
+  return <T size={12} weight={700} color={C.muted} style={{ textTransform: 'uppercase', letterSpacing: 0.8 }}>{children}</T>;
 }
 export function ErrorText({ children }: { children: React.ReactNode }) {
   return <T size={14} weight={600} color={C.red} accessibilityRole="alert">{children}</T>;
@@ -70,14 +71,16 @@ export function List({ children }: { children: React.ReactNode }) {
   return <View style={s.list}>{React.Children.toArray(children).map((child, index) => <View key={index} style={index ? { borderTopWidth: 1, borderTopColor: C.hairline } : undefined}>{child}</View>)}</View>;
 }
 
-export function Chips({ options, value, onChange, disabled = false, tone = 'blue' }: { options: { value: string; label: string }[]; value: string; onChange: (value: string) => void; disabled?: boolean; tone?: 'blue' | 'amber' }) {
+// `columns` gives every chip the same width, so a short last row matches the rows above it.
+export function Chips({ options, value, onChange, disabled = false, tone = 'blue', columns }: { options: { value: string; label: string }[]; value: string; onChange: (value: string) => void; disabled?: boolean; tone?: 'blue' | 'amber'; columns?: number }) {
   const [edge, soft, deep] = tone === 'amber' ? [C.amber, C.amberSoft, C.amberDeep] : [C.blue, C.blueSoft, C.blueDeep];
-  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{options.map(option => {
+  return <View style={[{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, columns ? { gap: 0, rowGap: 8, marginHorizontal: -4 } : null]}>{options.map(option => {
     const on = option.value === value;
-    return <Pressable key={option.value} accessibilityRole="button" accessibilityLabel={option.label} accessibilityState={{ selected: on, disabled }} aria-selected={on} disabled={disabled} onPress={() => onChange(option.value)}
+    const chip = <Pressable key={option.value} accessibilityRole="button" accessibilityLabel={option.label} accessibilityState={{ selected: on, disabled }} aria-selected={on} disabled={disabled} onPress={() => onChange(option.value)}
       style={[s.chip, on && { borderColor: edge, backgroundColor: soft }, disabled && { opacity: 0.5 }]}>
       <T size={14} weight={700} color={on ? deep : C.ink}>{option.label}</T>
     </Pressable>;
+    return columns ? <View key={option.value} style={{ width: `${100 / columns}%`, paddingHorizontal: 4 }}>{chip}</View> : chip;
   })}</View>;
 }
 
@@ -91,7 +94,7 @@ export function Popup({ title, onClose, children }: { title: string; onClose: ()
       <View style={s.sheet}>
         <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: C.line, alignSelf: 'center' }} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 14 }}>
-          <T size={22} weight={800} accessibilityRole="header" style={{ flex: 1 }}>{title}</T>
+          <T size={19} weight={700} accessibilityRole="header" style={{ flex: 1 }}>{title}</T>
           <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { Keyboard.dismiss(); onClose(); }} style={s.close}><Glyph name="close" size={20} color={C.ink} width={2.5} /></Pressable>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: Math.max(32, insets.bottom + 20), gap: 14 }}>{children}</ScrollView>
@@ -105,7 +108,7 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.page },
   content: { padding: 20, paddingTop: 20, paddingBottom: 32, gap: 16, width: '100%', maxWidth: 520, alignSelf: 'center' },
   button: { minHeight: 52, borderRadius: 16, borderWidth: 1, paddingHorizontal: 18, paddingVertical: 12, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
-  input: { minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 16, fontFamily: fonts[500], fontSize: 16, color: C.ink },
+  input: { minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 16, ...font(500), fontSize: 16, color: C.ink },
   list: { backgroundColor: C.white, borderWidth: 1, borderColor: C.line, borderRadius: 18, overflow: 'hidden' },
   chip: { flexGrow: 1, minWidth: 40, minHeight: 44, paddingHorizontal: 6, borderRadius: 12, borderWidth: 2, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   sheet: { maxHeight: '90%', width: '100%', maxWidth: 520, alignSelf: 'center', backgroundColor: C.white, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 12 },
