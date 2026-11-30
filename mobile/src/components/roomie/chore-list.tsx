@@ -4,7 +4,7 @@ import { useSession } from '../../context/session';
 import { useHousehold } from '../../context/household';
 import { useFormAction } from '../../hooks/use-resource';
 import type { Member } from '../../lib/api';
-import { localDate } from '../../lib/household';
+import { localDate, requestId } from '../../lib/household';
 import { choreTemplates } from '../../lib/chores';
 import { dateForDay, DAYS, weekdayOf, type ChoreListItem } from '../../lib/roomie';
 import { quietestDay, REPEATS, type Repeat, spreadDays, suggestedRepeat, weekDates } from '../../lib/chore-view';
@@ -38,7 +38,7 @@ async function planChore(request: Request, item: { title: string; weekday: numbe
   if (holder && ids.includes(holder)) order = startOn(ids, holder);
   else if (ids.length > 1) order = (await request<{ assignments: { memberOrder: string[] }[] }>('/chores/distribution-preview', { method: 'POST', body: { titles: [item.title], memberIds: ids, assignmentMode: 'rotate' } })).assignments[0].memberOrder;
   const repeat = REPEATS[item.repeat ?? 'weekly'];
-  await request('/chores/plan', { method: 'POST', body: { replace: true, tasks: [{ title: item.title, assignedMemberIds: order, assignmentMode: 'rotate', dueDate: dueOn(item), intervalDays: repeat.days, intervalMonths: repeat.months }] } });
+  await request('/chores/plan', { method: 'POST', body: { requestId: requestId(), replace: true, tasks: [{ title: item.title, assignedMemberIds: order, assignmentMode: 'rotate', dueDate: dueOn(item), intervalDays: repeat.days, intervalMonths: repeat.months }] } });
   return order[0];
 }
 
