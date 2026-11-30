@@ -38,7 +38,7 @@ In ignored `backend/.env`, choose a provider:
 ```dotenv
 RECEIPT_PROVIDER=gemini
 GEMINI_API_KEY=your-key-here
-GEMINI_RECEIPT_MODEL=gemini-3.8-flash
+GEMINI_RECEIPT_MODEL=gemini-3.5-flash-lite
 ```
 
 Restart the backend. `RECEIPT_PROVIDER=auto` (the default) uses Gemini when its

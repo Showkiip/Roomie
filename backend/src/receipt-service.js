@@ -20,7 +20,7 @@ export async function readHouseholdReceipt(image, currency) {
     method: 'POST', signal: AbortSignal.timeout(120000),
     headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: process.env.GEMINI_RECEIPT_MODEL || 'gemini-3.8-flash', store: false,
+      model: process.env.GEMINI_RECEIPT_MODEL || 'gemini-3.5-flash-lite', store: false,
       input: [
         { type: 'image', mime_type: match[1], data: match[2] },
 {
