@@ -312,6 +312,24 @@ for (let index = 0; index < adjustedItems.length; index++) {
 }
     return {expenseId,receiptId,totalMinor:total,shares};
   }));
+  const scanName = (value, fallback) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 120) : fallback;
+  const scanMinor = value => typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 0;
+  function cleanScan(result) {
+    const lines = Array.isArray(result?.items) ? result.items.slice(0, 100) : [];
+    const items = [], discounts = [];
+    for (const line of lines) {
+      const value = scanMinor(line?.amountMinor);
+      if (value > 0 && value <= MAX_MINOR) items.push({ name: scanName(line.name, 'Item'), amountMinor: value });
+      else if (value < 0 && -value <= MAX_MINOR) discounts.push({ name: scanName(line?.name, 'Discount'), amountMinor: -value });
+    }
+    for (const discount of Array.isArray(result?.discounts) ? result.discounts.slice(0, 100) : []) {
+      const value = Math.abs(scanMinor(discount?.amountMinor));
+      if (value > 0 && value <= MAX_MINOR) discounts.push({ name: scanName(discount.name, 'Discount'), amountMinor: value });
+    }
+    if (!items.length) fail(422, 'No prices could be read on this receipt. Try a clearer photo or enter items manually.');
+    if (items.reduce((sum, item) => sum + item.amountMinor, 0) > MAX_MINOR) fail(400, 'This receipt is over 1,000,000. Enter it manually.');
+    return { items, discounts };
+  }
   app.post('/receipts/scan', authenticate, rateLimiter(10, 10 * 60 * 1000), async (req, res) => {
     if (!scanningEnabled()) fail(503, 'Receipt scanning is not connected yet. You can enter items manually.');
     const image = req.body?.image;
@@ -319,19 +337,13 @@ for (let index = 0; index < adjustedItems.length; index++) {
     let result;
     try { result = await receiptReader(image, req.session.apartment.currency); }
     catch { fail(502, 'The receipt could not be read. Try a clearer photo or enter items manually.'); }
-    const items = receiptItems(result.items);
-    const rawDiscounts = result.discounts ?? [];
-
-if (!Array.isArray(rawDiscounts) || rawDiscounts.length > 100) {
-  fail(400, 'Invalid receipt discounts.');
-}
-
-const discounts = rawDiscounts.map(discount => ({
-  name: textField(discount, 'name', 'Discount name', 120),
-  amountMinor: amount(discount.amountMinor)
-}));
+    // The AI reads real receipts, which have minus lines (discounts, bottle deposits returned),
+    // free items at 0 and smudged prices. One odd line must not reject the whole scan:
+    // minus lines become discounts and zero or unreadable lines are left out. Roommates
+    // still review every line, and saving checks the amounts strictly.
+    const { items, discounts } = cleanScan(result);
     if (result.currency && result.currency !== req.session.apartment.currency) fail(400, `This receipt is in ${result.currency}. Your apartment uses ${req.session.apartment.currency}; enter converted prices manually.`);
-    const totalMinor = result.totalMinor == null ? null : amount(result.totalMinor);
+    const totalMinor = Number.isSafeInteger(result.totalMinor) && result.totalMinor >= 1 && result.totalMinor <= MAX_MINOR ? result.totalMinor : null;
     const store = typeof result.store === 'string' ? result.store.trim().slice(0, 120) : '';
     res.json({
   items,

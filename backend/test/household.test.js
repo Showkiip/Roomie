@@ -124,14 +124,22 @@ describe('household features with PostgreSQL', { concurrency: false }, () => {
     assert.equal((await post('/receipts/scan', { image })).body.store, 'Our local market');
     scanResult = { ...scanResult, discounts: [{ name: '  Store coupon  ', amountMinor: 20 }] };
     assert.deepEqual((await post('/receipts/scan', { image })).body.discounts, [{ name: 'Store coupon', amountMinor: 20 }]);
-    scanResult = { ...scanResult, discounts: [{ name: 'Bad', amountMinor: 0 }] };
-    assert.equal((await post('/receipts/scan', { image })).status, 400);
+    scanResult = { ...scanResult, discounts: [{ name: 'Nothing off', amountMinor: 0 }] };
+    assert.deepEqual((await post('/receipts/scan', { image })).body.discounts, []);
+    // Real receipts: a returned bottle deposit printed as a minus line, a free bag at 0, a blank name.
+    scanResult = { currency: 'EUR', totalMinor: 340, items: [{ name: 'Milk', amountMinor: 150 }, { name: 'Deposit return', amountMinor: -25 }, { name: 'Bag', amountMinor: 0 }, { name: ' ', amountMinor: 215 }] };
+    const mixed = (await post('/receipts/scan', { image })).body;
+    assert.deepEqual(mixed.items, [{ name: 'Milk', amountMinor: 150 }, { name: 'Item', amountMinor: 215 }]);
+    assert.deepEqual(mixed.discounts, [{ name: 'Deposit return', amountMinor: 25 }]);
+    assert.equal(mixed.totalMinor, 340);
+    scanResult = { ...scanResult, totalMinor: 0 };
+    assert.equal((await post('/receipts/scan', { image })).body.totalMinor, null);
     scanResult = { currency: 'EUR', totalMinor: 150, items: [{ name: 'Milk', amountMinor: 150 }], store: 'Our local market' };
     assert.equal((await request('/money')).body.expenses.length, expensesBefore);
     scanResult = { ...scanResult, currency: 'CZK' };
     assert.equal((await post('/receipts/scan', { image })).status, 400);
     scanResult = { currency: 'EUR', totalMinor: 1, items: [{ name: 'Bad', amountMinor: -1 }] };
-    assert.equal((await post('/receipts/scan', { image })).status, 400);
+    assert.equal((await post('/receipts/scan', { image })).status, 422);
   });
   it('shares receipt drafts and lets roommates claim only their own dots', async () => {
     const result = await post('/receipts', { description: 'Item shopping', paidBy: alex.member.id, items: [{ name: 'Milk', amountMinor: 150 }, { name: 'Rice', amountMinor: 221 }] });
