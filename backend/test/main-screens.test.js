@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
+import { convertShares, fallbackRate } from '../src/currency.js';
 import { migrate } from '../src/migrations.js';
 
 const schema = `roomie_screens_test_${randomUUID().replaceAll('-', '')}`;
@@ -21,7 +22,7 @@ describe('main screen actions', { concurrency: false }, () => {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await pool.query(await readFile(new URL('../sql/001_initial.sql', import.meta.url), 'utf8'));
     await migrate(pool);
-    server = createApp(pool, { maxAttempts: 100 }).listen(0, '127.0.0.1');
+    server = createApp(pool, { maxAttempts: 100, exchangeRate: async (from, to) => ({ rate: fallbackRate(from, to), source: 'fixed' }) }).listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     base = `http://127.0.0.1:${server.address().port}`;
     sam = (await post('/apartments', { apartmentName: 'Flat', displayName: 'Sam', currency: 'USD' })).body;
@@ -48,6 +49,62 @@ describe('main screen actions', { concurrency: false }, () => {
     assert.equal((await request('/me', { token: outsider.token })).body.apartment.currency, 'CZK');
     await change('EUR', sam.token);
     assert.equal((await request('/me', { token: outsider.token })).body.apartment.currency, 'CZK');
+  });
+  it('keeps converted shares adding up to the converted total', () => {
+    const result = convertShares(1000, [{ id: 'a', amountMinor: 334 }, { id: 'b', amountMinor: 333 }, { id: 'c', amountMinor: 333 }], 25.37);
+    assert.equal(result.total, 25370);
+    assert.equal(result.shares.reduce((sum, s) => sum + s.amountMinor, 0), 25370);
+  });
+  it('converts every amount when the currency changes, and back again', async () => {
+    const flat = (await post('/apartments', { apartmentName: 'Convert', displayName: 'Ana', currency: 'EUR' })).body;
+    const bo = (await post('/apartments/join', { inviteCode: flat.apartment.inviteCode, displayName: 'Bo' })).body;
+    const as = token => ({ get: path => request(path, { token }), post: (path, body) => post(path, body, token) });
+    const ana = as(flat.token);
+    assert.equal((await ana.post('/expenses', { description: 'Dinner', totalMinor: 3001, paidBy: flat.member.id, mode: 'equal', memberIds: [flat.member.id, bo.member.id] })).status, 201);
+    assert.equal((await post('/settlements', { fromMember: bo.member.id, toMember: flat.member.id, amountMinor: 500 }, bo.token)).status, 201);
+    const fund = (await ana.post('/contributions', { title: 'Party food', targetMinor: 4000 })).body.contributionId;
+    assert.equal((await ana.post(`/contributions/${fund}/entries`, { amountMinor: 1200 })).status, 201);
+    const before = (await ana.get('/money')).body;
+    assert.deepEqual((await ana.get('/exchange-rate?to=CZK')).body, { from: 'EUR', to: 'CZK', rate: 25, source: 'fixed' });
+    const change = currency => request('/apartment/currency', { method: 'PATCH', body: { currency }, token: flat.token });
+    const changed = await change('CZK');
+    assert.equal(changed.status, 200); assert.equal(changed.body.rate, 25); assert.equal(changed.body.apartment.currency, 'CZK');
+    const after = (await ana.get('/money')).body;
+    const dinner = after.expenses.find(e => e.description === 'Dinner');
+    assert.equal(dinner.totalMinor, 75025);
+    assert.equal(dinner.shares.reduce((sum, s) => sum + s.amountMinor, 0), 75025);
+    assert.equal(after.contributions[0].targetMinor, 100000); assert.equal(after.contributions[0].contributedMinor, 30000);
+    // Bo owed 1500.5 - 500 in euros; the debt is the same money in koruna.
+    assert.equal(before.transfers.length, 1);
+    assert.deepEqual(after.transfers.map(t => [t.fromMember, t.toMember, t.amountMinor]), before.transfers.map(t => [t.fromMember, t.toMember, t.amountMinor * 25]));
+    assert.equal((await change('CZK')).body.rate, 1);
+    assert.equal((await change('EUR')).status, 200);
+    const back = (await ana.get('/money')).body;
+    assert.equal(back.expenses.find(e => e.description === 'Dinner').totalMinor, 3001);
+    assert.equal(back.contributions[0].targetMinor, 4000);
+  });
+  it('removes a roommate once money is settled, keeping history and freeing their chores', async () => {
+    const flat = (await post('/apartments', { apartmentName: 'Moving out', displayName: 'Ana', currency: 'EUR' })).body;
+    const bo = (await post('/apartments/join', { inviteCode: flat.apartment.inviteCode, displayName: 'Bo' })).body;
+    const ana = flat.token, remove = (id, token = ana) => request(`/members/${id}`, { method: 'DELETE', token });
+    assert.equal((await remove(flat.member.id)).status, 400);
+    assert.equal((await remove(bo.member.id, outsider.token)).status, 404);
+    assert.equal((await post('/expenses', { description: 'Rent', totalMinor: 2000, paidBy: flat.member.id, mode: 'equal', memberIds: [flat.member.id, bo.member.id] }, ana)).status, 201);
+    const blocked = await remove(bo.member.id);
+    assert.equal(blocked.status, 409); assert.match(blocked.body.error, /Bo still owes money/);
+    assert.equal((await post('/settlements', { toMember: flat.member.id, amountMinor: 1000 }, bo.token)).status, 201);
+    assert.equal((await post('/chores/manual', { title: 'Bins', memberIds: [bo.member.id], dueDate: '2099-01-05', repeats: false }, ana)).status, 201);
+    assert.equal((await post('/chores/manual', { title: 'Hall', memberIds: [flat.member.id, bo.member.id], dueDate: '2099-01-06', repeats: false }, ana)).status, 201);
+    assert.equal((await remove(bo.member.id)).status, 204);
+    assert.equal((await request('/me', { token: bo.token })).status, 401);
+    assert.deepEqual((await request('/members', { token: ana })).body.members.map(m => m.displayName), ['Ana']);
+    const open = (await request('/chores', { token: ana })).body.chores.filter(c => !c.deletedAt);
+    assert.deepEqual(open.map(c => [c.title, c.assignedMemberIds]), [['Hall', [flat.member.id]]]);
+    assert.equal((await request('/money', { token: ana })).body.expenses.length, 1);
+    assert.equal((await post('/expenses', { description: 'Snacks', totalMinor: 500, paidBy: bo.member.id, mode: 'equal', memberIds: [flat.member.id] }, ana)).status, 400);
+    assert.equal((await remove(bo.member.id)).status, 404);
+    // The name is free again: someone new can join as Bo.
+    assert.equal((await post('/apartments/join', { inviteCode: flat.apartment.inviteCode, displayName: 'Bo' })).status, 201);
   });
   it('records a payment from either side, never between other people', async () => {
     assert.equal((await post('/expenses', { description: 'Dinner', totalMinor: 3000, paidBy: sam.member.id, mode: 'equal', memberIds: [sam.member.id, kim.member.id, lee.member.id] })).status, 201);

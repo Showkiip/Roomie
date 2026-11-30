@@ -36,7 +36,7 @@ describe('public deployment with PostgreSQL', () => {
     await admin.end();
   });
   it('bootstraps an empty hosted database and preserves data on migration retries', async () => {
-    assert.equal((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count, '17');
+    assert.equal((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count, '18');
     const id = randomUUID();
     await pool.query("INSERT INTO apartments (id,name,invite_code) VALUES ($1,'Preserve me','ABC123')", [id]);
     await Promise.all([migrate(pool), migrate(pool)]);

@@ -21,7 +21,7 @@ export function registerHousehold(app, pool, { authenticate, HttpError, textFiel
   };
   async function member(client, apartmentId, id) {
     uuid(id);
-    if (!(await client.query('SELECT 1 FROM members WHERE id = $1 AND apartment_id = $2', [id, apartmentId])).rowCount) fail(400, 'Choose a roommate from your apartment.');
+    if (!(await client.query('SELECT 1 FROM members WHERE id = $1 AND apartment_id = $2 AND removed_at IS NULL', [id, apartmentId])).rowCount) fail(400, 'Choose a roommate from your apartment.');
     return id;
   }
   async function participants(client, apartmentId, ids) {

@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import { registerHousehold } from './household.js';
+import { convertApartmentMoney, liveRate } from './currency.js';
 import { registerIdentity } from './identity.js';
 import { registerShopping } from './shopping.js';
 import { registerEvents } from './events.js';
@@ -18,7 +19,7 @@ class HttpError extends Error {
 
 // Free variants of a taken name ("Kim 2", "Kim 3", …), short enough for the app's 20-character name field.
 async function nameSuggestions(client, apartmentId, displayName) {
-  const { rows } = await client.query('SELECT lower(display_name) AS name FROM members WHERE apartment_id = $1', [apartmentId]);
+  const { rows } = await client.query('SELECT lower(display_name) AS name FROM members WHERE apartment_id = $1 AND removed_at IS NULL', [apartmentId]);
   const taken = new Set(rows.map(row => row.name));
   const suggestions = [];
   // "Kim 2" is taken: offer "Kim 3", not "Kim 2 2".
@@ -130,7 +131,7 @@ async function issueSession(client, apartment, member, token = randomBytes(32).t
   };
 }
 
-export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, receiptReader, chorePlanner, today } = {}) {
+export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, receiptReader, chorePlanner, today, exchangeRate = liveRate } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(cors());
@@ -185,11 +186,11 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
       const { rows: [apartment] } = await client.query('SELECT * FROM apartments WHERE invite_code = $1 FOR UPDATE', [inviteCode]);
       if (!apartment) throw new HttpError(404, 'No apartment found. Check the invite code and try again.');
       const { rows: [added] } = await client.query(
-        `SELECT * FROM members WHERE apartment_id = $1 AND added_by IS NOT NULL AND claimed_at IS NULL AND lower(display_name) = lower($2)
+        `SELECT * FROM members WHERE apartment_id = $1 AND added_by IS NOT NULL AND claimed_at IS NULL AND removed_at IS NULL AND lower(display_name) = lower($2)
          ORDER BY created_at LIMIT 1 FOR UPDATE`, [apartment.id, displayName]);
       if (!added) {
         // Roommates tell each other apart by name, so names are unique per apartment.
-        const { rowCount } = await client.query('SELECT 1 FROM members WHERE apartment_id = $1 AND lower(display_name) = lower($2)', [apartment.id, displayName]);
+        const { rowCount } = await client.query('SELECT 1 FROM members WHERE apartment_id = $1 AND removed_at IS NULL AND lower(display_name) = lower($2)', [apartment.id, displayName]);
         if (rowCount) throw await takenName(client, apartment.id, displayName);
         return addMemberSession(client, apartment, displayName);
       }
@@ -209,7 +210,7 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
               a.created_at AS apartment_created_at
        FROM sessions s JOIN members m ON m.id = s.member_id
        JOIN apartments a ON a.id = m.apartment_id
-       WHERE s.token_hash = $1 AND s.expires_at > now()`,
+       WHERE s.token_hash = $1 AND s.expires_at > now() AND m.removed_at IS NULL`,
       [hash],
     );
     if (!row) throw new HttpError(401, 'Your session has expired. Please join your apartment again.');
@@ -220,18 +221,37 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
   app.get('/me', authenticate, (req, res) => {
     res.json({ apartment: req.session.apartment, member: req.session.member });
   });
-  // Changes how amounts are labelled. Recorded numbers are not converted.
+  // Today's rate from the apartment's currency to another, shown before converting.
+  app.get('/exchange-rate', authenticate, async (req, res) => {
+    const to = req.query.to;
+    if (!CURRENCIES.includes(to)) throw new HttpError(400, 'Choose CZK, EUR or USD for your apartment.');
+    const from = req.session.apartment.currency;
+    res.json({ from, to, ...(from === to ? { rate: 1, source: 'same' } : await exchangeRate(from, to)) });
+  });
+  // Changes the apartment's currency and converts every recorded amount at today's rate,
+  // so balances, bills, receipts and the party jar mean the same in the new currency.
   app.patch('/apartment/currency', authenticate, async (req, res) => {
     const currency = req.body?.currency;
     if (!CURRENCIES.includes(currency)) throw new HttpError(400, 'Choose CZK, EUR or USD for your apartment.');
-    await pool.query('UPDATE apartments SET currency = $1 WHERE id = $2', [currency, req.session.apartment.id]);
-    res.json({ apartment: { ...req.session.apartment, currency } });
+    const from = req.session.apartment.currency;
+    if (from === currency) return res.json({ apartment: req.session.apartment, rate: 1, source: 'same' });
+    // The rate is fetched before the transaction so no lock is held while waiting on the network.
+    const quote = await exchangeRate(from, currency);
+    const result = await transaction(pool, async client => {
+      const { rows: [apartment] } = await client.query('SELECT currency FROM apartments WHERE id = $1 FOR UPDATE', [req.session.apartment.id]);
+      // A roommate changed it at the same moment: keep theirs rather than converting twice.
+      if (apartment.currency !== from) throw new HttpError(409, `The currency was just changed to ${apartment.currency}. Refresh and try again.`);
+      await convertApartmentMoney(client, req.session.apartment.id, quote.rate, (status, message) => { throw new HttpError(status, message); });
+      await client.query('UPDATE apartments SET currency = $1 WHERE id = $2', [currency, req.session.apartment.id]);
+      return { apartment: { ...req.session.apartment, currency }, from, ...quote };
+    });
+    res.json(result);
   });
   app.post('/members', authenticate, async (req, res) => {
     const displayName = textField(req.body, 'displayName', 'Name', 60);
     const member = await transaction(pool, async client => {
       await client.query('SELECT id FROM apartments WHERE id = $1 FOR UPDATE', [req.session.apartment.id]);
-      const { rowCount } = await client.query('SELECT 1 FROM members WHERE apartment_id = $1 AND lower(display_name) = lower($2)', [req.session.apartment.id, displayName]);
+      const { rowCount } = await client.query('SELECT 1 FROM members WHERE apartment_id = $1 AND removed_at IS NULL AND lower(display_name) = lower($2)', [req.session.apartment.id, displayName]);
       if (rowCount) throw await takenName(client, req.session.apartment.id, displayName);
       const { rows: [row] } = await client.query('INSERT INTO members (id, apartment_id, display_name, added_by) VALUES ($1, $2, $3, $4) RETURNING *',
         [randomUUID(), req.session.apartment.id, displayName, req.session.member.id]);
@@ -239,9 +259,45 @@ export function createApp(pool, { maxAttempts = 10, windowMs = 10 * 60 * 1000, r
     });
     res.status(201).json({ member: memberFrom(member) });
   });
+  // Removes a roommate who has moved out. Their past bills, payments and finished chores stay
+  // in the history; they are signed out, and their open chores come off the chart so they can
+  // be assigned again. Money must be settled first, so nobody is left owing a removed roommate.
+  app.delete('/members/:id', authenticate, async (req, res) => {
+    const id = req.params.id;
+    if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)) throw new HttpError(400, 'Invalid record.');
+    if (id === req.session.member.id) throw new HttpError(400, 'You cannot remove yourself. Use Log out instead.');
+    const apartmentId = req.session.apartment.id;
+    await transaction(pool, async client => {
+      await client.query('SELECT id FROM apartments WHERE id = $1 FOR UPDATE', [apartmentId]);
+      const { rows: [member] } = await client.query('SELECT * FROM members WHERE id = $1 AND apartment_id = $2 AND removed_at IS NULL', [id, apartmentId]);
+      if (!member) throw new HttpError(404, 'This roommate is not in your apartment.');
+      const { rows: [{ balance }] } = await client.query(`SELECT COALESCE(sum(amount),0)::bigint AS balance FROM (
+          SELECT total_minor::bigint AS amount FROM expenses WHERE apartment_id=$1 AND voided_at IS NULL AND paid_by=$2
+          UNION ALL SELECT -s.amount_minor::bigint FROM expense_shares s JOIN expenses e ON e.id=s.expense_id WHERE e.apartment_id=$1 AND e.voided_at IS NULL AND s.member_id=$2
+          UNION ALL SELECT amount_minor::bigint FROM settlements WHERE apartment_id=$1 AND voided_at IS NULL AND from_member=$2
+          UNION ALL SELECT -amount_minor::bigint FROM settlements WHERE apartment_id=$1 AND voided_at IS NULL AND to_member=$2) entries`, [apartmentId, id]);
+      if (Number(balance) !== 0) throw new HttpError(409, `${member.display_name} still ${Number(balance) < 0 ? 'owes money' : 'is owed money'}. Settle up in Money first, then remove them.`);
+      await client.query('UPDATE members SET removed_at = now() WHERE id = $1', [id]);
+      await client.query('DELETE FROM sessions WHERE member_id = $1', [id]);
+      // Open chores only they had come off the chart; shared ones keep the other roommates.
+      await client.query(`UPDATE chores SET deleted_at = now(), version = version + 1
+        WHERE apartment_id = $1 AND NOT completed AND deleted_at IS NULL AND assigned_member_ids = ARRAY[$2::uuid]`, [apartmentId, id]);
+      await client.query(`UPDATE chores SET assigned_member_ids = array_remove(assigned_member_ids, $2::uuid), regular_member_ids = array_remove(regular_member_ids, $2::uuid),
+          assigned_to = (array_remove(assigned_member_ids, $2::uuid))[1], version = version + 1
+        WHERE apartment_id = $1 AND NOT completed AND deleted_at IS NULL AND $2::uuid = ANY(assigned_member_ids)`, [apartmentId, id]);
+      await client.query(`UPDATE chores SET handover_member_ids = CASE WHEN cardinality(array_remove(handover_member_ids, $2::uuid)) = 0 THEN NULL ELSE array_remove(handover_member_ids, $2::uuid) END,
+          handover_days = CASE WHEN cardinality(array_remove(handover_member_ids, $2::uuid)) = 0 THEN NULL ELSE handover_days END
+        WHERE apartment_id = $1 AND NOT completed AND deleted_at IS NULL AND $2::uuid = ANY(handover_member_ids)`, [apartmentId, id]);
+      // Repeating chores rotate on without them; one that only they did stops.
+      await client.query(`UPDATE chore_series SET active = false, version = version + 1 WHERE apartment_id = $1 AND active AND rotation_member_ids = ARRAY[$2::uuid]`, [apartmentId, id]);
+      await client.query(`UPDATE chore_series SET rotation_member_ids = array_remove(rotation_member_ids, $2::uuid), version = version + 1
+        WHERE apartment_id = $1 AND active AND $2::uuid = ANY(rotation_member_ids)`, [apartmentId, id]);
+    });
+    res.status(204).end();
+  });
   app.get('/members', authenticate, async (req, res) => {
     const { rows } = await pool.query(
-      'SELECT * FROM members WHERE apartment_id = $1 ORDER BY created_at, id',
+      'SELECT * FROM members WHERE apartment_id = $1 AND removed_at IS NULL ORDER BY created_at, id',
       [req.session.apartment.id],
     );
     res.json({ members: rows.map(memberFrom) });

@@ -55,7 +55,7 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
   async function rosterPreview(client, req) {
     const { rows: series } = await client.query(`SELECT *,to_char(start_date,'YYYY-MM-DD') AS start_date,to_char(generated_through,'YYYY-MM-DD') AS generated_through
       FROM chore_series WHERE apartment_id=$1 AND created_by=$2 AND active ORDER BY id`, [req.session.apartment.id, req.session.member.id]);
-    const { rows: members } = await client.query('SELECT id,created_at FROM members WHERE apartment_id=$1 ORDER BY created_at,id', [req.session.apartment.id]);
+    const { rows: members } = await client.query('SELECT id,created_at FROM members WHERE apartment_id=$1 AND removed_at IS NULL ORDER BY created_at,id', [req.session.apartment.id]);
     return { series, preview: choreRosterPreview(series, members, today()) };
   }
   async function updateFutureTurns(client, req, series, effectiveFrom) {
@@ -289,7 +289,7 @@ export function registerChores(app, pool, { authenticate, fail, uuid, date, part
     const prompt=textField(req.body,'prompt','Your chore request',1500);
     const {rows}=await pool.query(`SELECT m.id,m.display_name,count(c.id)::int AS open_chores FROM members m
       LEFT JOIN chores c ON c.apartment_id=m.apartment_id AND m.id=ANY(c.assigned_member_ids) AND NOT c.completed AND c.deleted_at IS NULL
-      WHERE m.apartment_id=$1 GROUP BY m.id ORDER BY m.created_at,m.id`,[req.session.apartment.id]);
+      WHERE m.apartment_id=$1 AND m.removed_at IS NULL GROUP BY m.id ORDER BY m.created_at,m.id`,[req.session.apartment.id]);
     const members=rows.map((m,i)=>({key:`roommate_${i+1}`,name:m.display_name,openChores:m.open_chores}));
     let proposal;
     try{proposal=await chorePlanner({prompt,today:today(),members});}catch{fail(502,'AI could not make a plan. Try again or add chores manually.');}
