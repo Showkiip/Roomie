@@ -39,8 +39,11 @@ export default function Chores() {
   const [popup, setPopup] = useState<{ step: 'add' | 'list' } | { step: 'assign'; title: string } | null>(null);
   // A chore whose delete button was tapped once; the second tap deletes it.
   const [deleting, setDeleting] = useState('');
-  const remove = useFormAction(async () => { setDeleting(''); await refresh(); });
-  const toggle = useFormAction(refresh);
+  // Ticks and deletes show at once; the server's copy follows in the background.
+  const remove = useFormAction(() => { setDeleting(''); void refresh(); });
+  const toggle = useFormAction(() => { void refresh(); });
+  const edit = (change: (entry: CalendarChore) => CalendarChore | null) =>
+    setEntries(all => Object.fromEntries(Object.entries(all).map(([m, list]) => [m, list.map(change).filter((e): e is CalendarChore => !!e)])));
   const today = localDate();
   const dates = range === 2 ? monthDates(picked) : weekDates(today, range);
   const months = monthsOf(dates).join(',');
@@ -66,11 +69,25 @@ export default function Chores() {
   const firstOpen = (groups.find(g => g.date >= today) ?? groups[0])?.date;
   const every = (title: string) => { const r = data?.choreList.find(i => i.title.toLowerCase() === title.toLowerCase())?.repeat as Repeat | undefined; return r && r !== 'weekly' ? REPEATS[r].every : ''; };
   const noteOf = (chore: Chore | null, title: string) => chore?.handover ? 'hands over when done' : every(title);
-  const tick = (chore: Chore) => { void toggle.submit(`/chores/${chore.id}`, { completed: !chore.completed, expectedVersion: chore.version }, 'PATCH'); };
+  const tick = (chore: Chore) => {
+    if (toggle.busy) return;
+    edit(e => e.chore?.id === chore.id ? { ...e, completed: !chore.completed, chore: { ...chore, completed: !chore.completed } } : e);
+    void toggle.submit(`/chores/${chore.id}`, { completed: !chore.completed, expectedVersion: chore.version }, 'PATCH').then(ok => { if (!ok) edit(e => e.chore?.id === chore.id ? { ...e, completed: chore.completed, chore } : e); });
+  };
+  // A newly assigned chore goes on the chart before the calendar reloads.
+  const placed = (chore: Chore) => {
+    setPopup({ step: 'add' });
+    const month = chore.dueDate?.slice(0, 7);
+    if (!month || !entries[month]) return;
+    const entry: CalendarChore = { key: chore.id, title: chore.title, dueDate: chore.dueDate!, assignedMemberIds: chore.assignedMemberIds, completed: false, projected: false, chore };
+    setEntries(all => ({ ...all, [month]: [...(all[month] ?? []).filter(e => e.key !== entry.key), entry] }));
+  };
 
   const del = (chore: Chore) => {
     if (deleting !== chore.id) { setDeleting(chore.id); return; }
-    void remove.submit('/chores/remove', { title: chore.title });
+    const before = entries;
+    edit(e => e.title.toLowerCase() === chore.title.toLowerCase() && !e.completed ? null : e);
+    void remove.submit('/chores/remove', { title: chore.title }).then(ok => { if (!ok) setEntries(before); });
   };
   const row = ({ key, ...r }: Row) => <ChoreRow key={key} {...r} note={noteOf(r.chore, r.title)} members={members} name={name}
     canTick={!!r.chore && canComplete(r.chore, me)} busy={toggle.busy || remove.busy} onTick={tick} onOpen={setEditing}
@@ -111,7 +128,7 @@ export default function Chores() {
 
     {editing ? <Popup title="Edit chore" onClose={() => setEditing(null)}><ChoreEditor chore={editing} members={members} onDone={() => setEditing(null)} /></Popup> : null}
     {popup ? <Popup title={popup.step === 'add' ? 'Add chore' : popup.step === 'list' ? 'Assign chores' : `Assign: ${popup.step === 'assign' ? popup.title : ''}`} onClose={() => setPopup(null)}>
-      {popup.step === 'assign' ? <AssignChoreBody key={popup.title} title={popup.title} onDone={() => setPopup({ step: 'add' })} />
+      {popup.step === 'assign' ? <AssignChoreBody key={popup.title} title={popup.title} onDone={placed} />
         : <ChoreListBody adding={popup.step === 'add'} onAssign={title => setPopup({ step: 'assign', title })} />}
     </Popup> : null}
   </Page>;

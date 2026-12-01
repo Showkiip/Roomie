@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSession } from '../../context/session';
 import { useHousehold } from '../../context/household';
-import { localDate, requestId } from '../../lib/household';
+import { localDate, requestId, type Chore } from '../../lib/household';
 import { choreTemplates } from '../../lib/chores';
 import { dateForDay, DAYS, weekdayOf, type ChoreListItem } from '../../lib/roomie';
 import { REPEATS, type Repeat } from '../../lib/chore-view';
@@ -39,29 +39,36 @@ const shortDate = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateSt
 // Step 1, Add chore: write the chores on the list. Nothing is assigned yet.
 export function ChoreListBody({ adding, onAssign }: { adding: boolean; onAssign: (title: string) => void }) {
   const { session, request } = useSession();
-  const { data, refresh } = useHousehold();
+  const { data, refresh, patch } = useHousehold();
   const items = data?.choreList ?? [];
   const [title, setTitle] = useState('');
-  const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState('');
   const [error, setError] = useState('');
   const taken = new Set(items.map(i => i.title.toLowerCase()));
   const suggestions = choreTemplates.map(t => t.title).filter(t => !taken.has(t.toLowerCase()));
-  async function run(work: () => Promise<unknown>) {
-    if (busy) return;
-    setBusy(true); setError('');
-    try { await work(); } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong. Try again.'); }
-    finally { await refresh(); setBusy(false); }
+  // The list changes on screen at once; the server's copy follows in the background.
+  async function run(work: () => Promise<unknown>, undo: () => void) {
+    setError('');
+    try { await work(); } catch (e) { undo(); setError(e instanceof Error ? e.message : 'Something went wrong. Try again.'); }
+    finally { void refresh(); }
   }
   const save = (value: string) => {
     const clean = value.trim();
     if (!clean) return;
-    void run(async () => { await request('/chore-list', { method: 'POST', body: { title: clean, weekday: null, repeat: 'weekly' } }); setTitle(''); });
+    if (taken.has(clean.toLowerCase())) { setError(`"${clean}" is already on the chore list.`); return; }
+    const temp: ChoreListItem = { id: `new-${requestId()}`, title: clean, createdBy: session!.member.id, assigned: false, weekday: null, repeat: 'weekly' };
+    setTitle('');
+    patch(d => ({ ...d, choreList: [...d.choreList, temp] }));
+    void run(async () => {
+      const { item } = await request<{ item: ChoreListItem }>('/chore-list', { method: 'POST', body: { title: clean, weekday: null, repeat: 'weekly' } });
+      patch(d => ({ ...d, choreList: d.choreList.map(i => i.id === temp.id ? item : i) }));
+    }, () => { patch(d => ({ ...d, choreList: d.choreList.filter(i => i.id !== temp.id) })); setTitle(clean); });
   };
   const remove = (item: ChoreListItem) => {
     if (confirming !== item.id) { setConfirming(item.id); return; }
     setConfirming('');
-    void run(() => request(`/chore-list/${item.id}`, { method: 'DELETE' }));
+    patch(d => ({ ...d, choreList: d.choreList.filter(i => i.id !== item.id) }));
+    void run(() => request(`/chore-list/${item.id}`, { method: 'DELETE' }), () => patch(d => ({ ...d, choreList: [...d.choreList, item] })));
   };
   const open = items.filter(i => !i.assigned).length;
   const me = session!.member.id;
@@ -72,15 +79,15 @@ export function ChoreListBody({ adding, onAssign }: { adding: boolean; onAssign:
   return <>
     {adding ? <>
       <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-        <View style={{ flex: 1 }}><Input label="Chore name" placeholder="Add a chore" value={title} onChangeText={value => { setTitle(value); setError(''); }} maxLength={120} editable={!busy} onSubmitEditing={() => save(title)} submitBehavior="submit"
+        <View style={{ flex: 1 }}><Input label="Chore name" placeholder="Add a chore" value={title} onChangeText={value => { setTitle(value); setError(''); }} maxLength={120} onSubmitEditing={() => save(title)} submitBehavior="submit"
           style={{ minHeight: 42, height: 42, fontSize: 14, paddingHorizontal: 14, borderRadius: 12 }} /></View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Add" disabled={busy} onPress={() => save(title)}
-          style={({ pressed }) => ({ height: 42, paddingHorizontal: 14, borderRadius: 12, backgroundColor: C.blue, justifyContent: 'center', opacity: busy ? 0.5 : pressed ? 0.85 : 1 })}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Add" onPress={() => save(title)}
+          style={({ pressed }) => ({ height: 42, paddingHorizontal: 14, borderRadius: 12, backgroundColor: C.blue, justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}>
           <T size={14} weight={700} color={C.white}>+ Add</T>
         </Pressable>
       </View>
-      {suggestions.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{suggestions.map(t => <Pressable key={t} accessibilityRole="button" accessibilityLabel={`Add ${t}`} disabled={busy} onPress={() => save(t)}
-        style={{ height: 34, paddingHorizontal: 12, borderRadius: 17, borderWidth: 1, borderColor: C.blueEdge, backgroundColor: C.blueInput, justifyContent: 'center', opacity: busy ? 0.5 : 1 }}><T size={13} weight={600} color={C.blueDeep}>+ {t}</T></Pressable>)}</View> : null}
+      {suggestions.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{suggestions.map(t => <Pressable key={t} accessibilityRole="button" accessibilityLabel={`Add ${t}`} onPress={() => save(t)}
+        style={{ height: 34, paddingHorizontal: 12, borderRadius: 17, borderWidth: 1, borderColor: C.blueEdge, backgroundColor: C.blueInput, justifyContent: 'center' }}><T size={13} weight={600} color={C.blueDeep}>+ {t}</T></Pressable>)}</View> : null}
     </> : null}
     {error ? <ErrorText>{error}</ErrorText> : null}
     {items.length ? <>
@@ -93,11 +100,11 @@ export function ChoreListBody({ adding, onAssign }: { adding: boolean; onAssign:
             return !item.assigned ? 'Not assigned yet' : turn ? `${turn.assignedMemberIds.map(name).join(', ')}${turn.dueDate ? ` · ${shortDate(turn.dueDate)}` : ''}` : 'Assigned';
           })()}</T>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Assign ${item.title}`} disabled={busy} onPress={() => onAssign(item.title)}
+        <Pressable accessibilityRole="button" accessibilityLabel={`Assign ${item.title}`} disabled={item.id.startsWith('new-')} onPress={() => onAssign(item.title)}
           style={({ pressed }) => ({ height: 34, paddingHorizontal: 14, borderRadius: 10, backgroundColor: item.assigned ? C.blueSoft : C.blue, justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}>
           <T size={13} weight={700} color={item.assigned ? C.blueDeep : C.white}>Assign</T>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={confirming === item.id ? `Confirm delete ${item.title}` : `Delete ${item.title}`} disabled={busy} onPress={() => remove(item)}
+        <Pressable accessibilityRole="button" accessibilityLabel={confirming === item.id ? `Confirm delete ${item.title}` : `Delete ${item.title}`} disabled={item.id.startsWith('new-')} onPress={() => remove(item)}
           style={{ minWidth: 40, height: 40, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' }}>
           {confirming === item.id ? <T size={12} weight={700} color={C.red}>Delete?</T> : <Glyph name="trash" size={18} color={C.muted} />}
         </Pressable>
@@ -107,9 +114,9 @@ export function ChoreListBody({ adding, onAssign }: { adding: boolean; onAssign:
 }
 
 // Step 2, Assign: pick the date on the calendar and who does this chore.
-export function AssignChoreBody({ title: clean, onDone }: { title: string; onDone: () => void }) {
+export function AssignChoreBody({ title: clean, onDone }: { title: string; onDone: (chore: Chore) => void }) {
   const { session, request } = useSession();
-  const { data, refresh, say } = useHousehold();
+  const { data, refresh, say, patch } = useHousehold();
   const me = session!.member.id;
   const today = localDate();
   const members = data?.members ?? [];
@@ -127,10 +134,12 @@ export function AssignChoreBody({ title: clean, onDone }: { title: string; onDon
     setBusy(true); setError('');
     void (async () => {
       try {
-        await request('/chores/manual', { method: 'POST', body: { title: clean, memberIds: who, dueDate: day, repeats: false } });
-        await refresh();
+        const { chore } = await request<{ chore: Chore }>('/chores/manual', { method: 'POST', body: { title: clean, memberIds: who, dueDate: day, repeats: false } });
+        // Show it on the chart and the list now; the full refresh follows in the background.
+        patch(d => ({ ...d, chores: [...d.chores, chore], choreList: d.choreList.map(i => i.title.toLowerCase() === clean.toLowerCase() ? { ...i, assigned: true } : i) }));
         say(`Assigned: ${clean} · ${shortDate(day)} · ${who.map(name).join(', ')}`);
-        onDone();
+        onDone(chore);
+        void refresh();
       } catch (e) { setError(e instanceof Error ? e.message : 'Could not add the chore. Try again.'); setBusy(false); }
     })();
   };

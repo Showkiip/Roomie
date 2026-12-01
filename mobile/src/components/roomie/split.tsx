@@ -160,7 +160,6 @@ export function ReviewStep({ initial, members, currency, onDone, onPick }: { ini
   return <>
     {draft.warning && draft.printedTotalMinor !== total ? <ErrorText>{draft.warning}{draft.printedTotalMinor != null ? ` Printed total: ${money(draft.printedTotalMinor, currency)}.` : ''}</ErrorText> : null}
     {draft.manual ? <>
-      <Input label="Receipt name" placeholder="Receipt name" value={draft.name} onChangeText={name => setDraft(d => ({ ...d, name }))} maxLength={120} editable={!locked} />
       {draft.items.map((item, index) => <View key={index} style={{ flexDirection: 'row', gap: 8 }}>
         <Input label={`Item ${index + 1} name`} placeholder="Item" value={item.name} onChangeText={name => change(index, { name })} maxLength={120} editable={!locked} style={{ flex: 1, minWidth: 0 }} />
         <Input label={`Item ${index + 1} price`} placeholder={currencyInfo(currency).sign} value={item.price} onChangeText={value => change(index, { price: value })} keyboardType="decimal-pad" editable={!locked} style={{ width: 90 }} />
@@ -176,7 +175,7 @@ export function ReviewStep({ initial, members, currency, onDone, onPick }: { ini
       <Button title="Edit items" kind="link" disabled={locked} onPress={() => setDraft(d => ({ ...d, manual: true }))} />
     </>}
     {pick.error || equal.error ? <ErrorText>{pick.error || equal.error}</ErrorText> : null}
-    <Button title={pick.uncertain ? 'Retry' : 'Everyone picks what they had'} kind="teal" loading={pick.busy} disabled={equal.locked || (!pick.uncertain && !valid)}
+    <Button title={pick.uncertain ? 'Retry' : 'Split by item'} kind="teal" loading={pick.busy} disabled={equal.locked || (!pick.uncertain && !valid)}
       onPress={() => { void pick.submit('/receipts', { description, paidBy: session!.member.id, items }); }} />
     <Button title={equal.uncertain ? 'Retry equal split' : 'Split equally'} kind="ghost" loading={equal.busy} disabled={pick.locked || (!equal.uncertain && !valid)}
       onPress={() => { void equal.submit('/receipts/quick-split', { description, paidBy: session!.member.id, memberIds: members.map(m => m.id), items, discounts: [], printedTotalMinor: null }); }} />

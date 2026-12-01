@@ -13,6 +13,8 @@ type HouseholdValue = {
   toast: { id: number; text: string } | null;
   burst: { id: number; count: number } | null;
   say: (text: string) => void;
+  // Shows our own change straight away, before the server's copy comes back.
+  patch: (change: (current: Snapshot) => Snapshot) => void;
 };
 // Unique across sign-ins, so an announcement is never mistaken for an earlier one.
 let announcements = 0;
@@ -67,6 +69,11 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(() => load(true), [load]);
   const say = useCallback((text: string) => setToast({ id: nextId(), text }), []);
+  const patch = useCallback((change: (current: Snapshot) => Snapshot) => {
+    if (!latest.current) return;
+    latest.current = change(latest.current);
+    setData(latest.current);
+  }, []);
 
   useEffect(() => {
     const poll = () => {
@@ -81,7 +88,7 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
     return () => { sequence.current += 1; clearTimeout(first); clearInterval(interval); state.remove(); unsubscribe(); };
   }, [load]);
 
-  const value = useMemo(() => ({ data, error, refresh, toast, burst, say }), [data, error, refresh, toast, burst, say]);
+  const value = useMemo(() => ({ data, error, refresh, toast, burst, say, patch }), [data, error, refresh, toast, burst, say, patch]);
   return <HouseholdContext.Provider value={value}>{children}</HouseholdContext.Provider>;
 }
 

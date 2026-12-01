@@ -64,15 +64,9 @@ export default function MoneyScreen() {
         })}
         {transfers.length ? <T size={13} color={C.muted}>Pay or Got it records money that changed hands outside Roomie.</T> : null}
       </View>
-      {data.receipts.map(r => <Pressable key={r.id} accessibilityRole="button" accessibilityLabel={`Open receipt ${r.description}`} onPress={() => setPopup({ kind: 'receipt', id: r.id })} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: C.tealEdge, backgroundColor: '#F3FBF9' }}>
-        <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: C.tealSoft, alignItems: 'center', justifyContent: 'center' }}><Glyph name="receipt" color={C.teal} /></View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <T weight={700}>{r.paidBy === me ? 'Your receipt' : `Receipt from ${name(r.paidBy)}`} · {fmt(receiptTotal(r.items))}</T>
-          <T size={13} weight={600} color={C.muted}>{r.items.some(i => i.memberIds.includes(me)) ? 'You picked your items' : 'Pick what you had'}</T>
-        </View>
-      </Pressable>)}
+      <Label>Split & chip in</Label>
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Action title="Split bill" background={C.tealSoft} disabled={blocked} onPress={() => setPopup({ kind: members.length < 2 ? 'alone' : 'split' })} icon={<ScanIcon />} badge />
+        <Action title="Split bill" background={C.tealSoft} disabled={blocked} onPress={() => setPopup({ kind: members.length < 2 ? 'alone' : 'split' })} icon={<ScanIcon />} />
         <Action title="Party chip-in" background={C.amberSoft} party disabled={blocked} onPress={() => setPopup({ kind: 'party' })} icon={<JarIcon share={party ? Math.min(1, party.contributedMinor / party.targetMinor) : 0} />}>
           {party ? <View style={{ alignSelf: 'stretch', gap: 6 }}>
             <T size={12} weight={700} color={C.amberDeep} style={{ textAlign: 'center' }}>{fmt(party.contributedMinor)} of {fmt(party.targetMinor)}</T>
@@ -80,6 +74,14 @@ export default function MoneyScreen() {
           </View> : null}
         </Action>
       </View>
+      {data.receipts.length ? <Label>Receipts</Label> : null}
+      {data.receipts.map(r => <Pressable key={r.id} accessibilityRole="button" accessibilityLabel={`Open receipt ${r.description}`} onPress={() => setPopup({ kind: 'receipt', id: r.id })} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: C.tealEdge, backgroundColor: '#F3FBF9' }}>
+        <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: C.tealSoft, alignItems: 'center', justifyContent: 'center' }}><Glyph name="receipt" color={C.teal} /></View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T weight={700}>{r.paidBy === me ? 'Your receipt' : `Receipt from ${name(r.paidBy)}`} · {fmt(receiptTotal(r.items))}</T>
+          <T size={13} weight={600} color={C.muted}>{r.items.some(i => i.memberIds.includes(me)) ? 'You picked your items' : 'Pick what you had'}</T>
+        </View>
+      </Pressable>)}
       {recent.length ? <><Label>Recent</Label><List>{recent.map(e => <View key={e.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingHorizontal: 16, paddingVertical: 8 }}>
         <MemberAvatar members={members} id={e.paidBy} />
         <View style={{ flex: 1, gap: 2 }}><T weight={600}>{e.description}</T><T size={13} color={C.muted}>{e.paidBy === me ? 'You' : name(e.paidBy)} paid · {e.shares.length} {e.shares.length === 1 ? 'person' : 'people'}</T></View>
@@ -104,15 +106,11 @@ export default function MoneyScreen() {
 }
 
 // A big centered tile, like the prototype: icon on top, name below.
-function Action({ title, icon, background, badge = false, party = false, onPress, disabled, children }: { title: string; icon: React.ReactNode; background: string; badge?: boolean; party?: boolean; onPress: () => void; disabled: boolean; children?: React.ReactNode }) {
+function Action({ title, icon, background, party = false, onPress, disabled, children }: { title: string; icon: React.ReactNode; background: string; party?: boolean; onPress: () => void; disabled: boolean; children?: React.ReactNode }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
     style={{ flex: 1, alignItems: 'center', gap: 6, paddingTop: 12, paddingHorizontal: 8, paddingBottom: 10, borderRadius: 16, borderWidth: 1, borderColor: party ? '#F6D7A7' : C.line, backgroundColor: party ? C.amberJar : C.white, opacity: disabled ? 0.5 : 1 }}>
     <View style={{ width: 50, height: 50, borderRadius: 16, backgroundColor: background, alignItems: 'center', justifyContent: 'center' }}>
       {icon}
-      {badge ? <View style={{ position: 'absolute', top: -6, right: -10, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, backgroundColor: C.teal }}>
-        <Svg width={10} height={10} viewBox="0 0 24 24"><Path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z" fill={C.white} /></Svg>
-        <T size={10} weight={700} color={C.white}>AI</T>
-      </View> : null}
     </View>
     <T size={14} weight={700}>{title}</T>
     {children}
